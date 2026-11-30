@@ -3,7 +3,8 @@
 ``.rds`` is R-native; there is no reliable pure-Python writer for it (``pyreadr``
 cannot read parquet and is not a dependency here). This module shells out to
 ``Rscript`` and uses R's ``arrow`` package (``arrow::read_parquet`` ->
-``saveRDS``) to do the conversion.
+``saveRDS``) to do the conversion. The written ``.rds`` holds plain R vectors and
+lists only (no arrow ALTREP references), so it reads in an R without ``arrow``.
 
 Rscript resolution order: env ``SDV_RSCRIPT``, then env ``RSCRIPT``, then
 ``shutil.which("Rscript")`` (the PATH R), then a newest-first scan of
@@ -20,8 +21,19 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# arrow reads strings as ALTREP vectors by default; saveRDS keeps them as references to
+# arrow's ALTREP classes, so an R without arrow reads zero-length character columns (and
+# one with arrow loads it just to read the file). Turn ALTREP off and rebuild every column
+# as a plain R vector, and every arrow list column (arrow_list / arrow_large_list,
+# vctrs_list_of) as a plain list, so the .rds needs nothing but base R.
 _R_ONELINER = (
-    "a <- commandArgs(trailingOnly=TRUE); saveRDS(as.data.frame(arrow::read_parquet(a[1])), a[2])"
+    "options(arrow.use_altrep = FALSE); a <- commandArgs(trailingOnly=TRUE); "
+    "d <- as.data.frame(arrow::read_parquet(a[1])); "
+    "for (n in names(d)) { x <- d[[n]]; "
+    "if (is.list(x)) { x <- lapply(x, function(e) if (is.null(e)) NULL else as.vector(unclass(e))); "
+    "attributes(x) <- NULL; d[[n]] <- x } "
+    "else if (is.character(x)) d[[n]] <- as.character(c(x, NA_character_))[seq_along(x)] }; "
+    "attr(d, 'row.names') <- .set_row_names(nrow(d)); saveRDS(d, a[2])"
 )
 
 
