@@ -2,7 +2,7 @@
 # Shared env for the run_NN_*.sh launchers -- `source` it, never run it.
 # (Mirrors ncaa-mfb-football-raw/scripts/_env.sh.)
 #
-# Sets: ROOT (repo root, cwd), SDV_PY, PY (venv python), PYTHONPATH,
+# Sets: ROOT (repo root, cwd), PY (this repo's locked .venv, via _venv.sh), PYTHONPATH,
 # PYTHONUNBUFFERED/PYTHONIOENCODING, and -- for ONLINE stages -- NCAA_PROXY_POOL
 # (respected if already set; else built from the .Renviron Decodo creds).
 # Pass OFFLINE=1 before sourcing to skip the transport block entirely.
@@ -17,19 +17,8 @@ ROOT="$(pwd)"
 # defaults to ~/.sportsdataverse/ncaa_cache on the ROOT disk, where it grew to 45 GB (2026-11-03).
 export SDV_PY_NCAA_CACHE_DIR="${SDV_PY_NCAA_CACHE_DIR:-${ROOT}/.ncaa_fetch_cache}"
 
-# sdv-py sibling checkout: droplet layout first, then the Windows dev box.
-SDV_PY="${SDV_PY:-}"
-if [ -z "${SDV_PY}" ]; then
-  for c in /mnt/sdv_repos/sdv-py "C:/Users/saiem/Documents/GitHub-Data/sdv-dev/sdv-py"; do
-    [ -d "$c" ] && SDV_PY="$c" && break
-  done
-fi
-# Python: this repo's uv venv first, else the sdv-py sibling venv.
-# .venv layout is OS-dependent: Linux/droplet = .venv/bin, Windows = .venv/Scripts
-for c in "${ROOT}/.venv/bin/python" "${ROOT}/.venv/Scripts/python.exe" \
-         "${SDV_PY}/.venv/bin/python" "${SDV_PY}/.venv/Scripts/python.exe"; do
-  [ -x "$c" ] && PY="${PY:-$c}" && break
-done
+# Python: this repo's own locked .venv (uv.lock pins sportsdataverse), never a sibling checkout.
+. "${ROOT}/scripts/_venv.sh" || exit 1
 
 if [ -n "${OFFLINE:-}" ]; then
   echo "offline stage: no proxy / transport needed"
@@ -54,8 +43,6 @@ else
   fi
 fi
 
-# sdv-py checkout FIRST so its feat branches win over the venv-installed pin.
-export PYTHONPATH="${SDV_PY}:${ROOT}/python"
 export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8
 
 # run_stage <log-prefix> <python-entrypoint> [args...]

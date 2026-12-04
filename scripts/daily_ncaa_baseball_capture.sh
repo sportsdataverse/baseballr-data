@@ -34,18 +34,12 @@ if [ -z "${NCAA_VENDOR:-}" ]; then
   exit 2
 fi
 
-export SDV_PY="${SDV_PY:-/mnt/sdv_repos/sdv-py}"
 export PYTHONUNBUFFERED=1
 export PYTHONIOENCODING=utf-8
 
-# The stages import sportsdataverse from this WORKING TREE (PYTHONPATH), not a
-# version pin -- a feature branch there silently runs unreviewed code against a
-# hostile, ban-on-sight host. Same guard the MBB/WBB drivers carry.
-sdv_py_branch="$(git -C "${SDV_PY}" branch --show-current 2>/dev/null || echo "?")"
-if [ "${sdv_py_branch}" != "main" ]; then
-  echo "ERROR: SDV_PY (${SDV_PY}) is on branch '${sdv_py_branch}', not main -- refusing to scrape" >&2
-  exit 2
-fi
+# The stages run this repo's own locked .venv (scripts/_venv.sh): uv.lock decides
+# which sdv-py scrapes this hostile, ban-on-sight host. Refuse up front if it is missing.
+. scripts/_venv.sh || exit 2
 
 SEASON="${NCAAB_SEASON:-$(date -u +%Y)}"
 MAX="${NCAAB_MAX:-200}"
