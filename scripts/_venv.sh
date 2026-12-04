@@ -9,6 +9,10 @@
 # from it: where flock exists, every launcher holds a shared lock on fd 5 for its whole life and
 # a sync needs the exclusive one, so a running job never has its packages swapped underneath it.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Set, never append: an inherited entry pointing at an sdv-py checkout would
+# shadow the locked sportsdataverse in the venv
+# (and would fool the commit checks below, which import it too).
+export PYTHONPATH="$ROOT/python"
 _sdv_commit() {
   "$1" -c '
 import json, importlib.metadata as m
@@ -64,7 +68,4 @@ if [ -d "$PY" ] || ! command -v "$PY" >/dev/null 2>&1; then
   echo "::error ::no interpreter at $PY: create it with 'uv sync --frozen' in $ROOT" >&2
   return 1 2>/dev/null || exit 1
 fi
-# Set, never append: an inherited entry pointing at an sdv-py checkout would
-# shadow the locked sportsdataverse in the venv.
-export PYTHONPATH="$ROOT/python"
 echo "sdv-py $(_sdv_commit "$PY")"
