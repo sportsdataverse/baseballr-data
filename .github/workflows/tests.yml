@@ -41,7 +41,7 @@ jobs:
 
       - name: Install
         # --frozen: a PR must not silently re-resolve the lockfile.
-        run: uv sync --frozen --dev
+        run: uv sync --frozen --all-extras --all-groups
 
       - name: Tests
         # --no-sync: `uv run` would otherwise re-sync and undo the --frozen

@@ -4,8 +4,13 @@ version = "0.1.0"
 description = "Python producers for baseballr-data: NCAA pbp capture + the MLB model-dataset publisher (mlb_model_publish)."
 requires-python = ">=3.11"
 dependencies = [
-    "sportsdataverse>=0.0.71",
+    # Every sdv-py extra (owner, 2026-12-03). sdv-py's dependency groups cannot reach this venv:
+    # uv installs only this project's groups (`--all-groups`), never a dependency's.
+    "sportsdataverse[all,mcp,models,nflpro,pdf,pff,sdvplot,soccer,sportypy,tests]>=0.0.71",
     "polars>=1.0",
+    # sdv-py's NCAA browser transport needs it. sdv-py's `all` extra brings it today; pinned here
+    # too so it stays in this lock if sdv-py ever moves it to another extra.
+    "patchright>=1.64.3",
     "pyarrow>=15.0",
     "requests>=2.28",
     # stuff+/command+ score through bundled xgboost boosters; OAA/framing/xERA
@@ -14,13 +19,9 @@ dependencies = [
     "scikit-learn>=1.0",
     "numpy>=1.24",
     "scipy>=1.10",
-    # The NCAA browser transport needs it. sdv-py only declares it in its
-    # `all` extra, which we do not install -- so an undeclared patchright is
-    # removed by any venv rebuild and `uv sync --frozen` never puts it back.
-    "patchright>=1.64.3",
     # statsapi.mlb.com 406s this host directly, so the MLB transport must go
-    # through a proxy with browser TLS impersonation. sdv-py carries curl_cffi
-    # only in its `tests`/`all` extras, which this repo does not install.
+    # through a proxy with browser TLS impersonation. The MLB transport imports
+    # curl_cffi directly, so it stays declared even though sdv-py's `all` extra brings it.
     "curl-cffi>=0.6",
 ]
 

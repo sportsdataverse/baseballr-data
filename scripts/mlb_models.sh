@@ -20,7 +20,7 @@ if [ -z "${PY}" ]; then
   done
 fi
 if [ -z "${PY}" ]; then
-  echo "FATAL: no venv python found (uv sync first, or set MLB_DATA_PYTHON)" >&2
+  echo "FATAL: no venv python found (uv sync --frozen --all-extras --all-groups first, or set MLB_DATA_PYTHON)" >&2
   exit 1
 fi
 

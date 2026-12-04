@@ -4,7 +4,7 @@
 #   . scripts/_venv.sh || exit 1      # it finds the repo from its own path, so cwd does not matter
 # Sets ROOT and PY and exports PYTHONPATH. An inherited PY is used as-is, unchecked (warned).
 #
-# The venv is synced (uv sync --frozen) when it is missing or was not synced from this exact
+# The venv is synced (uv sync --frozen --all-extras --all-groups) when it is missing or was not synced from this exact
 # uv.lock (a stamp holds the lock's sha256), and only while no other launcher of this repo runs
 # from it: where flock exists, every launcher holds a shared lock on fd 5 for its whole life and
 # a sync needs the exclusive one, so a running job never has its packages swapped underneath it.
@@ -47,9 +47,9 @@ else
         return 1 2>/dev/null || exit 1
       fi
     else
-      echo "venv missing or not synced from this uv.lock: uv sync --frozen in $ROOT" >&2
-      if ! (cd "$ROOT" && PATH="$HOME/.local/bin:$PATH" uv sync --frozen --inexact -q 5>&-); then
-        echo "::error ::uv sync --frozen failed in $ROOT; refusing to run" >&2
+      echo "venv missing or not synced from this uv.lock: uv sync --frozen --all-extras --all-groups in $ROOT" >&2
+      if ! (cd "$ROOT" && PATH="$HOME/.local/bin:$PATH" uv sync --frozen --inexact --all-extras --all-groups -q 5>&-); then
+        echo "::error ::uv sync --frozen --all-extras --all-groups failed in $ROOT; refusing to run" >&2
         return 1 2>/dev/null || exit 1
       fi
       printf '%s\n' "$_sdv_want" > "$_sdv_stamp"
@@ -65,7 +65,7 @@ else
   fi
 fi
 if [ -d "$PY" ] || ! command -v "$PY" >/dev/null 2>&1; then
-  echo "::error ::no interpreter at $PY: create it with 'uv sync --frozen' in $ROOT" >&2
+  echo "::error ::no interpreter at $PY: create it with 'uv sync --frozen --all-extras --all-groups' in $ROOT" >&2
   return 1 2>/dev/null || exit 1
 fi
 echo "sdv-py $(_sdv_commit "$PY")"

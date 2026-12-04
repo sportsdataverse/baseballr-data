@@ -73,7 +73,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Sync deps
-        run: uv sync --frozen
+        run: uv sync --frozen --all-extras --all-groups
 
       # Canary: this repo pins sportsdataverse to git@main via tool.uv.sources;
       # fail loudly here if a re-pin ever drops the MLB model surface.

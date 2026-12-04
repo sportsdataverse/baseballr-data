@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Render every docs/models/*.qmd to committed GFM + figures (reproducible model writeups).
-# Uses this repo's .venv via QUARTO_PYTHON; docs deps: `uv sync --group docs`.
+# Uses this repo's .venv via QUARTO_PYTHON; docs deps: the `docs` group (`uv sync --frozen --all-extras --all-groups` installs it).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export QUARTO_PYTHON="$ROOT/.venv/Scripts/python.exe"
