@@ -45,6 +45,36 @@ def load_season_pitches(season: int, *, cache_dir=None) -> pl.DataFrame:
     return pitches
 
 
+def has_postseason(pitches: pl.DataFrame) -> bool:
+    """True when the pull holds postseason (``game_type`` F/D/L/W) pitches.
+
+    The Savant tags publish a ``{stem}_postseason`` table beside each regular
+    one, scored against the regular-season fit (sdv-py ``season_type=``). A
+    season with no postseason rows yet (before October, or an in-progress
+    pull) publishes no postseason stems rather than refusing as empty.
+    """
+    from sportsdataverse.mlb.mlb_hitting_constants import filter_season_type
+
+    return filter_season_type(pitches, "postseason").height > 0
+
+
+def drop_empty_postseason(out: dict[str, pl.DataFrame], season: int) -> dict[str, pl.DataFrame]:
+    """Drop postseason stems that came back empty, with a warning.
+
+    Early in October a pull can hold postseason pitches before any of them
+    qualify for a given table (no PA-ending row yet, say). ``build_tag``
+    refuses an empty stem and would hold back the regular tables with it, so
+    an empty postseason stem is not published this run. For a finished season
+    an empty postseason table is a bug, not "too early", so it raises.
+    """
+    empty = sorted(k for k, v in out.items() if "_postseason" in k and v.height == 0)
+    if empty:
+        if season < date.today().year:
+            raise ValueError(f"{season}: empty postseason table(s) for a finished season: {', '.join(empty)}")
+        print(f"::warning::{season}: postseason table(s) not published yet (no rows): {', '.join(empty)}")
+    return {k: v for k, v in out.items() if k not in empty}
+
+
 def _pbp_cache_dir() -> Path:
     return Path(os.environ.get("SDV_MLB_STATSAPI_CACHE", ".mlb_statsapi_cache"))
 
@@ -361,8 +391,9 @@ def compute_hitting(
 
     puller = lambda start, end, **kw: pitches  # noqa: E731 -- injection seam
     start, end = f"{season}-01-01", f"{season}-12-01"
-    xstats = mlb_expected_stats(start, end, puller=puller).with_columns(
-        pl.lit(season, dtype=pl.Int64).alias("season")
+    season_col = pl.lit(season, dtype=pl.Int64).alias("season")
+    xstats = mlb_expected_stats(start, end, puller=puller, season_type="regular").with_columns(
+        season_col
     )
     # Publish-blocking SCALE gate (2026-09-01 incident): the rank-based oracle
     # gates are scale-blind, and mis-scaled seasons shipped with league-mean
@@ -417,13 +448,22 @@ def compute_hitting(
             f"xba/ba divergence for {season}: {mean_xba:.4f} vs {mean_ba:.4f} "
             "(observed max gap .0024, in 2020, across 2015-2021)"
         )
-    xhr = mlb_expected_home_runs(start, end, puller=puller).with_columns(
-        pl.lit(season, dtype=pl.Int64).alias("season")
+    xhr = mlb_expected_home_runs(start, end, puller=puller, season_type="regular").with_columns(
+        season_col
     )
     out = {"mlb_expected_stats": xstats, "mlb_expected_hr": xhr}
+    # ponytail: the scale gates above are regular-season only; a postseason
+    # table has too few qualified batters (pa >= 100) for a league-mean band.
+    if has_postseason(pitches):
+        out["mlb_expected_stats_postseason"] = mlb_expected_stats(
+            start, end, puller=puller, season_type="postseason"
+        ).with_columns(season_col)
+        out["mlb_expected_hr_postseason"] = mlb_expected_home_runs(
+            start, end, puller=puller, season_type="postseason"
+        ).with_columns(season_col)
     if history is not None and history.height > 0:
         out["mlb_batter_projection"] = mlb_batter_projection(season, history=history)
-    return out
+    return drop_empty_postseason(out, season)
 
 
 #: batter id -> ISO birthDate string, cached for the process (a backfill sees
@@ -506,17 +546,22 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
 
     season_col = pl.lit(season, dtype=pl.Int64).alias("season")
     bip = pitches.filter(pl.col("type") == "X")
-    oaa = mlb_fielding_oaa(bip).with_columns(season_col)
-    # Additive per-direction split of the SAME scored balls in play (sdv-py
-    # re-groups rather than re-fitting), so the in/back/lateral rows sum
-    # exactly to mlb_oaa -- asserted in tests/test_mlb_model_publish.py.
-    oaa_dir = mlb_fielding_oaa(bip, by_direction=True).with_columns(season_col)
-    framing = mlb_catcher_framing(pitches).with_columns(season_col)
-    return {
-        "mlb_oaa": oaa,
-        "mlb_oaa_direction": oaa_dir,
-        "mlb_catcher_framing": framing,
-    }
+    out = {}
+    for season_type in ("regular", "postseason") if has_postseason(pitches) else ("regular",):
+        suffix = "" if season_type == "regular" else "_postseason"
+        out[f"mlb_oaa{suffix}"] = mlb_fielding_oaa(bip, season_type=season_type).with_columns(
+            season_col
+        )
+        # Additive per-direction split of the SAME scored balls in play (sdv-py
+        # re-groups rather than re-fitting), so the in/back/lateral rows sum
+        # exactly to mlb_oaa -- asserted in tests/test_mlb_model_publish.py.
+        out[f"mlb_oaa_direction{suffix}"] = mlb_fielding_oaa(
+            bip, by_direction=True, season_type=season_type
+        ).with_columns(season_col)
+        out[f"mlb_catcher_framing{suffix}"] = mlb_catcher_framing(
+            pitches, season_type=season_type
+        ).with_columns(season_col)
+    return drop_empty_postseason(out, season)
 
 
 def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
@@ -541,8 +586,15 @@ def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
 
     feats = add_sequence_features(pitch_features(pitches))
     season_col = pl.lit(season, dtype=pl.Int64).alias("season")
-    return {
-        "mlb_xera": x_era(feats, season).with_columns(season_col),
-        "mlb_stuff_plus": mlb_stuff_plus(feats, level="arsenal").with_columns(season_col),
-        "mlb_command_plus": mlb_command_plus(feats, level="pitcher").with_columns(season_col),
-    }
+    out = {}
+    for season_type in ("regular", "postseason") if has_postseason(pitches) else ("regular",):
+        suffix = "" if season_type == "regular" else "_postseason"
+        kw = {"season_type": season_type}
+        out[f"mlb_xera{suffix}"] = x_era(feats, season, **kw).with_columns(season_col)
+        out[f"mlb_stuff_plus{suffix}"] = mlb_stuff_plus(feats, level="arsenal", **kw).with_columns(
+            season_col
+        )
+        out[f"mlb_command_plus{suffix}"] = mlb_command_plus(
+            feats, level="pitcher", **kw
+        ).with_columns(season_col)
+    return drop_empty_postseason(out, season)
