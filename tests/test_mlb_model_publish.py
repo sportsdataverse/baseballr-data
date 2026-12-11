@@ -272,15 +272,21 @@ def _stub_savant_models(monkeypatch, pitches: pl.DataFrame) -> list:
 
     stubs = {
         "sportsdataverse.mlb.mlb_fielding_oaa": {"mlb_fielding_oaa": rec("oaa", one("fielder_id"))},
-        "sportsdataverse.mlb.mlb_catcher_framing": {"mlb_catcher_framing": rec("framing", one("catcher_id"))},
+        "sportsdataverse.mlb.mlb_catcher_framing": {
+            "mlb_catcher_framing": rec("framing", one("catcher_id"))
+        },
         "sportsdataverse.mlb.mlb_pitch_era": {"x_era": rec("xera", one("pitcher"))},
         "sportsdataverse.mlb.mlb_stuff_plus": {"mlb_stuff_plus": rec("stuff", one("pitcher"))},
-        "sportsdataverse.mlb.mlb_command_plus": {"mlb_command_plus": rec("command", one("pitcher"))},
+        "sportsdataverse.mlb.mlb_command_plus": {
+            "mlb_command_plus": rec("command", one("pitcher"))
+        },
         "sportsdataverse.mlb.mlb_pitch_features": {
             "pitch_features": lambda p: p,
             "add_sequence_features": lambda p: p,
         },
-        "sportsdataverse.mlb.mlb_expected_home_runs": {"mlb_expected_home_runs": rec("xhr", one("batter"))},
+        "sportsdataverse.mlb.mlb_expected_home_runs": {
+            "mlb_expected_home_runs": rec("xhr", one("batter"))
+        },
         "sportsdataverse.mlb.mlb_expected_stats": {
             "mlb_expected_stats": rec(
                 "xstats", pl.DataFrame({"batter": [1], "pa": [10], "woba": [0.3], "ba": [0.25]})
@@ -330,6 +336,30 @@ def test_savant_tags_publish_no_postseason_stems_before_october(monkeypatch, fam
 
     assert sorted(out) == sorted(SAVANT_STEMS[family])
     assert {st for _, st in calls} == {"regular"}
+
+
+def test_empty_postseason_stems_are_dropped_and_regular_stems_kept():
+    from mlb_model_publish.computes import drop_empty_postseason
+
+    empty = pl.DataFrame({"batter": []}, schema={"batter": pl.Int64})
+    full = pl.DataFrame({"batter": [1]})
+    out = drop_empty_postseason(
+        {"mlb_oaa": empty, "mlb_oaa_postseason": empty, "mlb_xera_postseason": full}
+    )
+    # an empty regular stem stays so build_tag still refuses it
+    assert sorted(out) == ["mlb_oaa", "mlb_xera_postseason"]
+
+
+def test_savant_cards_note_the_postseason_stems_and_game_state_does_not(tmp_path):
+    results = build_tag("mlb_game_state", [2020], tmp_path, compute=_fake_game_state)
+    gs = json.loads(write_card("mlb_game_state", results, tmp_path).read_text(encoding="utf-8"))
+    assert not any("_postseason" in n for n in gs["notes"])
+
+    savant = [{"season": 2024, "stem": "mlb_oaa", "rows": 1}]
+    card = json.loads(
+        write_card("mlb_fielding_models", savant, tmp_path).read_text(encoding="utf-8")
+    )
+    assert any("_postseason" in n for n in card["notes"])
 
 
 def test_seasons_parses_range_and_single():
@@ -493,7 +523,9 @@ def test_hitting_requires_the_observed_columns_rather_than_skipping_the_gate(mon
 
     xs_mod = sys.modules["sportsdataverse.mlb.mlb_expected_stats"]
 
-    monkeypatch.setattr(xs_mod, "mlb_expected_stats", lambda s, e, puller=None, season_type="regular": stale)
+    monkeypatch.setattr(
+        xs_mod, "mlb_expected_stats", lambda s, e, puller=None, season_type="regular": stale
+    )
 
     with pytest.raises(ValueError, match="observed columns"):
         computes.compute_hitting(2024)
@@ -696,7 +728,9 @@ def test_pooled_we_table_sums_the_seasons_win_counts(monkeypatch):
     both = a.join(b, on=key, how="inner", suffix="_b").join(pooled, on=key, suffix="_p")
     assert both.height > 4000
     assert (both["n_p"] == both["n"] + both["n_b"]).all()
-    wins = (both["home_win_exp"] * (both["n"] + 1) - 0.5) + (both["home_win_exp_b"] * (both["n_b"] + 1) - 0.5)
+    wins = (both["home_win_exp"] * (both["n"] + 1) - 0.5) + (
+        both["home_win_exp_b"] * (both["n_b"] + 1) - 0.5
+    )
     assert ((wins + 0.5) / (both["n_p"] + 1) - both["home_win_exp_p"]).abs().max() < 1e-9
     # a bucket only one season reached keeps that season's count
     assert pooled.height == a.join(b, on=key, how="full", coalesce=True).height

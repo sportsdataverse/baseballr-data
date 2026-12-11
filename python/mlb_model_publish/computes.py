@@ -58,6 +58,17 @@ def has_postseason(pitches: pl.DataFrame) -> bool:
     return filter_season_type(pitches, "postseason").height > 0
 
 
+def drop_empty_postseason(out: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
+    """Drop postseason stems that came back empty.
+
+    Early in October a pull can hold postseason pitches before any of them
+    qualify for a given table (no PA-ending row yet, say). ``build_tag``
+    refuses an empty stem and would hold back the regular tables with it, so
+    an empty postseason stem is simply not published this run.
+    """
+    return {k: v for k, v in out.items() if "_postseason" not in k or v.height > 0}
+
+
 def _pbp_cache_dir() -> Path:
     return Path(os.environ.get("SDV_MLB_STATSAPI_CACHE", ".mlb_statsapi_cache"))
 
@@ -446,7 +457,7 @@ def compute_hitting(
         ).with_columns(season_col)
     if history is not None and history.height > 0:
         out["mlb_batter_projection"] = mlb_batter_projection(season, history=history)
-    return out
+    return drop_empty_postseason(out)
 
 
 #: batter id -> ISO birthDate string, cached for the process (a backfill sees
@@ -544,7 +555,7 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         out[f"mlb_catcher_framing{suffix}"] = mlb_catcher_framing(
             pitches, season_type=season_type
         ).with_columns(season_col)
-    return out
+    return drop_empty_postseason(out)
 
 
 def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
@@ -580,4 +591,4 @@ def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         out[f"mlb_command_plus{suffix}"] = mlb_command_plus(
             feats, level="pitcher", **kw
         ).with_columns(season_col)
-    return out
+    return drop_empty_postseason(out)

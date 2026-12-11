@@ -224,6 +224,14 @@ _CARD_META = {
 }
 
 
+#: every Savant tag publishes ``{stem}_postseason`` beside the regular stems.
+_POSTSEASON_NOTE = [
+    "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against "
+    "the regular-season fit and pass no gate: too few qualified players for the "
+    "scale and Spearman bands. The gates above apply to the regular-season tables only."
+]
+
+
 def write_card(tag: str, results: list[dict], out_dir, *, existing: dict | None = None) -> Path:
     """Write the tag's model card next to the season parquet.
 
@@ -251,7 +259,7 @@ def write_card(tag: str, results: list[dict], out_dir, *, existing: dict | None 
         "seasons": sorted(by_season),
         "rows_by_season": {str(s): by_season[s] for s in sorted(by_season)},
         "gate_anchors": meta["gates"],
-        "notes": meta["notes"],
+        "notes": meta["notes"] + (_POSTSEASON_NOTE if tag != "mlb_game_state" else []),
     }
     path = out_dir / f"{tag}_card.json"
     path.write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")

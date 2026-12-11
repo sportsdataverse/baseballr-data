@@ -40,8 +40,8 @@ on:
         type: string
         default: ''
   schedule:
-    # Daily in the MLB season window (Apr-Oct), off-peak.
-    - cron: '30 10 * 4-10 *'
+    # Daily Apr-Nov, off-peak: the World Series can end in early November.
+    - cron: '30 10 * 4-11 *'
 
 permissions:
   # the job commits the mlb/ data tree back to this repo after publishing
