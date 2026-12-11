@@ -12,7 +12,6 @@ import subprocess
 
 import polars as pl
 import pytest
-
 from ncaa_baseball_data_build import rds
 
 RSCRIPT = rds._find_rscript()
