@@ -355,7 +355,7 @@ def test_savant_cards_note_the_postseason_stems_and_game_state_does_not(tmp_path
     gs = json.loads(write_card("mlb_game_state", results, tmp_path).read_text(encoding="utf-8"))
     assert not any("_postseason" in n for n in gs["notes"])
 
-    savant = [{"season": 2024, "stem": "mlb_oaa", "rows": 1}]
+    savant = [{"season": 2024, "rows": 1, "stems": {"mlb_oaa": 1}}]
     card = json.loads(
         write_card("mlb_fielding_models", savant, tmp_path).read_text(encoding="utf-8")
     )
