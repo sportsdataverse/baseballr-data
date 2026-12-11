@@ -138,7 +138,7 @@ def main(argv=None) -> int:
     # --build-only stays fully offline; a publishing run merges with the
     # already-published card so partial ranges never clobber the record.
     existing = None if args.build_only else _fetch_existing_card(tag, args.repo)
-    write_card(_TAGS[args.cmd], results, args.out, existing=existing)
+    card = write_card(_TAGS[args.cmd], results, args.out, existing=existing)
     total = sum(r["rows"] for r in results)
     if args.build_only:
         print(
@@ -149,7 +149,9 @@ def main(argv=None) -> int:
         args.out,
         tag,
         args.repo,
-        pattern="**/mlb_*.*",  # reaches the parquet/csv/rds format subdirs + the card
+        # only what this run built, plus the card: a glob over the committed
+        # tree would re-upload stale files over newer release assets
+        files=[p for r in results for p in r["paths"]] + [str(card)],
         dry_run=args.dry_run,
     )
     created = " (created release)" if res.get("created_release") else ""

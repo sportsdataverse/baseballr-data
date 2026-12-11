@@ -194,6 +194,144 @@ def test_upload_pattern_reaches_format_subdirs_and_card(tmp_path):
     assert all("--clobber" in c for c in calls)
 
 
+def test_upload_takes_an_explicit_file_list(tmp_path):
+    (tmp_path / "parquet").mkdir()
+    keep = tmp_path / "parquet" / "mlb_oaa_2024.parquet"
+    keep.write_bytes(b"x")
+    (tmp_path / "parquet" / "mlb_oaa_2019.parquet").write_bytes(b"stale")
+    calls: list = []
+    res = upload_artifacts(
+        tmp_path,
+        "mlb_fielding_models",
+        "sportsdataverse/sportsdataverse-data",
+        files=[str(keep)],
+        runner=lambda args: calls.append(args),
+        exists_check=lambda tag, repo: True,
+    )
+    assert res["files"] == [str(keep)]
+    assert res["uploaded"] == 1
+    with pytest.raises(ValueError, match="exactly one"):
+        upload_artifacts(tmp_path, "t", "r", files=[str(keep)], pattern="**/*", dry_run=True)
+    with pytest.raises(ValueError, match="exactly one"):
+        upload_artifacts(tmp_path, "t", "r", dry_run=True)
+
+
+def test_publish_uploads_only_this_runs_files_not_stale_tree_files(tmp_path, monkeypatch):
+    """A file left in the committed tree from an older build (a stale season, a
+    retired stem) must never be re-uploaded over the newer release asset."""
+    import mlb_model_publish.cli as cli
+    import mlb_model_publish.computes as computes
+
+    (tmp_path / "parquet").mkdir()
+    stale = tmp_path / "parquet" / "mlb_re24_matrix_2019.parquet"
+    stale.write_bytes(b"stale")
+    monkeypatch.setattr(computes, "compute_game_state", _fake_game_state)
+    monkeypatch.setattr(cli, "_fetch_existing_card", lambda tag, repo: None)
+    sent: dict = {}
+
+    def fake_upload(artifacts_dir, tag, repo, **kw):
+        sent.update(kw)
+        return {"uploaded": len(kw["files"]), "tag": tag}
+
+    monkeypatch.setattr(cli, "upload_artifacts", fake_upload)
+
+    assert main(["game-state", "--seasons", "2020", "--out", str(tmp_path)]) == 0
+
+    assert "pattern" not in sent
+    assert str(stale) not in sent["files"]
+    names = sorted(Path(f).name for f in sent["files"])
+    assert names == sorted(
+        [
+            f"{stem}_2020.{fmt}"
+            for stem in ("mlb_re24_matrix", "mlb_we_table", "mlb_wpa")
+            for fmt in ("parquet", "csv", "rds")
+        ]
+        + ["mlb_game_state_card.json"]
+    )
+
+
+def _stub_savant_models(monkeypatch, pitches: pl.DataFrame) -> list:
+    """Stub every Savant model the fielding/pitching/hitting computes call,
+    recording the season_type each was asked for."""
+    import importlib
+
+    from mlb_model_publish import computes
+
+    calls: list = []
+    monkeypatch.setattr(computes, "load_season_pitches", lambda season, cache_dir=None: pitches)
+
+    def rec(name, frame):
+        def f(*a, season_type="regular", **k):
+            calls.append((name, season_type))
+            return frame
+
+        return f
+
+    def one(col):
+        return pl.DataFrame({col: [1]})
+
+    stubs = {
+        "sportsdataverse.mlb.mlb_fielding_oaa": {"mlb_fielding_oaa": rec("oaa", one("fielder_id"))},
+        "sportsdataverse.mlb.mlb_catcher_framing": {"mlb_catcher_framing": rec("framing", one("catcher_id"))},
+        "sportsdataverse.mlb.mlb_pitch_era": {"x_era": rec("xera", one("pitcher"))},
+        "sportsdataverse.mlb.mlb_stuff_plus": {"mlb_stuff_plus": rec("stuff", one("pitcher"))},
+        "sportsdataverse.mlb.mlb_command_plus": {"mlb_command_plus": rec("command", one("pitcher"))},
+        "sportsdataverse.mlb.mlb_pitch_features": {
+            "pitch_features": lambda p: p,
+            "add_sequence_features": lambda p: p,
+        },
+        "sportsdataverse.mlb.mlb_expected_home_runs": {"mlb_expected_home_runs": rec("xhr", one("batter"))},
+        "sportsdataverse.mlb.mlb_expected_stats": {
+            "mlb_expected_stats": rec(
+                "xstats", pl.DataFrame({"batter": [1], "pa": [10], "woba": [0.3], "ba": [0.25]})
+            )
+        },
+    }
+    for mod, attrs in stubs.items():
+        m = importlib.import_module(mod)
+        for name, fn in attrs.items():
+            monkeypatch.setattr(m, name, fn)
+    return calls
+
+
+SAVANT_STEMS = {
+    "fielding": ["mlb_oaa", "mlb_oaa_direction", "mlb_catcher_framing"],
+    "pitching": ["mlb_xera", "mlb_stuff_plus", "mlb_command_plus"],
+    "hitting": ["mlb_expected_stats", "mlb_expected_hr"],
+}
+
+
+@pytest.mark.parametrize("family", sorted(SAVANT_STEMS))
+def test_savant_tags_add_postseason_stems_when_the_pull_has_postseason_games(monkeypatch, family):
+    from mlb_model_publish import computes
+
+    pitches = pl.DataFrame({"type": ["X", "X", "X"], "game_type": ["S", "R", "D"]})
+    calls = _stub_savant_models(monkeypatch, pitches)
+
+    out = getattr(computes, f"compute_{family}")(2024)
+
+    regular = SAVANT_STEMS[family]
+    assert sorted(out) == sorted(regular + [f"{s}_postseason" for s in regular])
+    assert {st for _, st in calls} == {"regular", "postseason"}
+    # every model is asked for each season type exactly as often
+    assert sum(st == "regular" for _, st in calls) == sum(st == "postseason" for _, st in calls)
+
+
+@pytest.mark.parametrize("family", sorted(SAVANT_STEMS))
+def test_savant_tags_publish_no_postseason_stems_before_october(monkeypatch, family):
+    """An in-progress season (no F/D/L/W rows yet) must not trip build_tag's
+    empty-stem refusal with empty postseason tables."""
+    from mlb_model_publish import computes
+
+    pitches = pl.DataFrame({"type": ["X", "X"], "game_type": ["S", "R"]})
+    calls = _stub_savant_models(monkeypatch, pitches)
+
+    out = getattr(computes, f"compute_{family}")(2026)
+
+    assert sorted(out) == sorted(SAVANT_STEMS[family])
+    assert {st for _, st in calls} == {"regular"}
+
+
 def test_seasons_parses_range_and_single():
     assert _seasons("2024") == [2024]
     assert _seasons("2015:2018") == [2015, 2016, 2017, 2018]
@@ -296,7 +434,7 @@ def test_fielding_direction_splits_sum_to_the_published_oaa(monkeypatch):
     monkeypatch.setattr(
         computes,
         "load_season_pitches",
-        lambda season, cache_dir=None: pl.DataFrame({"type": ["X"]}),
+        lambda season, cache_dir=None: pl.DataFrame({"type": ["X"], "game_type": ["R"]}),
     )
     import sportsdataverse.mlb.mlb_catcher_framing  # noqa: F401
     import sportsdataverse.mlb.mlb_fielding_oaa  # noqa: F401
@@ -307,10 +445,12 @@ def test_fielding_direction_splits_sum_to_the_published_oaa(monkeypatch):
     monkeypatch.setattr(
         oaa_mod,
         "mlb_fielding_oaa",
-        lambda bip, by_direction=False: split if by_direction else plain,
+        lambda bip, by_direction=False, season_type="regular": split if by_direction else plain,
     )
     monkeypatch.setattr(
-        fr_mod, "mlb_catcher_framing", lambda p: pl.DataFrame({"catcher_id": ["1"]})
+        fr_mod,
+        "mlb_catcher_framing",
+        lambda p, season_type="regular": pl.DataFrame({"catcher_id": ["1"]}),
     )
 
     out = computes.compute_fielding(2024)
@@ -347,13 +487,13 @@ def test_hitting_requires_the_observed_columns_rather_than_skipping_the_gate(mon
     monkeypatch.setattr(
         computes,
         "load_season_pitches",
-        lambda season, cache_dir=None: pl.DataFrame({"type": ["X"]}),
+        lambda season, cache_dir=None: pl.DataFrame({"type": ["X"], "game_type": ["R"]}),
     )
     import sportsdataverse.mlb.mlb_expected_stats  # noqa: F401
 
     xs_mod = sys.modules["sportsdataverse.mlb.mlb_expected_stats"]
 
-    monkeypatch.setattr(xs_mod, "mlb_expected_stats", lambda s, e, puller=None: stale)
+    monkeypatch.setattr(xs_mod, "mlb_expected_stats", lambda s, e, puller=None, season_type="regular": stale)
 
     with pytest.raises(ValueError, match="observed columns"):
         computes.compute_hitting(2024)

@@ -104,12 +104,17 @@ def upload_artifacts(
     tag: str,
     repo: str,
     *,
-    pattern: str,
+    pattern: str | None = None,
+    files: list | None = None,
     dry_run: bool = False,
     runner=None,
     exists_check=None,
 ) -> dict:
-    """Upload ``artifacts_dir.glob(pattern)`` (sorted) to the ``tag`` release.
+    """Upload ``files`` (or ``artifacts_dir.glob(pattern)``), sorted, to the ``tag`` release.
+
+    Pass exactly one of ``files`` and ``pattern``. A publishing run passes the
+    paths it just built: a glob over the committed tree would also re-upload
+    any older file still sitting there over a newer release asset.
 
     The release is created if it does not already exist (``gh release upload``
     does not create one), so a single call is self-sufficient. Uploads are one
@@ -125,7 +130,10 @@ def upload_artifacts(
     injected ``exists_check`` skips the listing and uploads everything.
     """
     run = runner or _gh_runner
-    files = sorted(Path(artifacts_dir).glob(pattern), key=lambda f: (f.suffix == ".parquet", f))
+    if (files is None) == (pattern is None):
+        raise ValueError("upload_artifacts: pass exactly one of files= and pattern=")
+    found = [Path(f) for f in files] if files is not None else Path(artifacts_dir).glob(pattern)
+    files = sorted(found, key=lambda f: (f.suffix == ".parquet", f))
     created_release = False
     remote: Optional[dict[str, str]] = {}
     if dry_run:

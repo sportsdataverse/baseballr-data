@@ -162,8 +162,13 @@ dataset; assets are named `*_{year}.rds` / `.csv` / `.parquet`):
 | [`ncaa_baseball_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_schedules) | `baseballr::load_ncaa_baseball_schedule()` | `ncaa_baseball_schedule_{year}.rds` |
 | [`mlb_game_state`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_game_state) | `sportsdataverse.mlb.load_mlb_re24_matrix()` / `_we_table` / `_wpa` (Python) | `mlb_{stem}_{season}.{csv,rds,parquet}` |
 | [`mlb_hitting_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_hitting_models) | `load_mlb_expected_stats()` / `_expected_hr` / `_batter_projection` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
-| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | `load_mlb_oaa()` / `_catcher_framing` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
+| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | `load_mlb_oaa()` / `_oaa_direction` / `_catcher_framing` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
 | [`mlb_pitching_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitching_models) | `load_mlb_xera()` / `_stuff_plus` / `_command_plus` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
+
+The hitting, fielding and pitching tags hold regular-season games only in
+`mlb_{stem}_{season}` and the postseason in `mlb_{stem}_postseason_{season}`
+(read with `season_type="postseason"`); the batter projection and the game-state
+tables are regular season only.
 
 > Note the schedules release uses the **plural** tag `ncaa_baseball_schedules`
 > with **singular** asset names `ncaa_baseball_schedule_{year}`.
