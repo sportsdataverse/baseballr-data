@@ -58,15 +58,21 @@ def has_postseason(pitches: pl.DataFrame) -> bool:
     return filter_season_type(pitches, "postseason").height > 0
 
 
-def drop_empty_postseason(out: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    """Drop postseason stems that came back empty.
+def drop_empty_postseason(out: dict[str, pl.DataFrame], season: int) -> dict[str, pl.DataFrame]:
+    """Drop postseason stems that came back empty, with a warning.
 
     Early in October a pull can hold postseason pitches before any of them
     qualify for a given table (no PA-ending row yet, say). ``build_tag``
     refuses an empty stem and would hold back the regular tables with it, so
-    an empty postseason stem is simply not published this run.
+    an empty postseason stem is not published this run. For a finished season
+    an empty postseason table is a bug, not "too early", so it raises.
     """
-    return {k: v for k, v in out.items() if "_postseason" not in k or v.height > 0}
+    empty = sorted(k for k, v in out.items() if "_postseason" in k and v.height == 0)
+    if empty:
+        if season < date.today().year:
+            raise ValueError(f"{season}: empty postseason table(s) for a finished season: {', '.join(empty)}")
+        print(f"::warning::{season}: postseason table(s) not published yet (no rows): {', '.join(empty)}")
+    return {k: v for k, v in out.items() if k not in empty}
 
 
 def _pbp_cache_dir() -> Path:
@@ -457,7 +463,7 @@ def compute_hitting(
         ).with_columns(season_col)
     if history is not None and history.height > 0:
         out["mlb_batter_projection"] = mlb_batter_projection(season, history=history)
-    return drop_empty_postseason(out)
+    return drop_empty_postseason(out, season)
 
 
 #: batter id -> ISO birthDate string, cached for the process (a backfill sees
@@ -555,7 +561,7 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         out[f"mlb_catcher_framing{suffix}"] = mlb_catcher_framing(
             pitches, season_type=season_type
         ).with_columns(season_col)
-    return drop_empty_postseason(out)
+    return drop_empty_postseason(out, season)
 
 
 def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
@@ -591,4 +597,4 @@ def compute_pitching(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         out[f"mlb_command_plus{suffix}"] = mlb_command_plus(
             feats, level="pitcher", **kw
         ).with_columns(season_col)
-    return drop_empty_postseason(out)
+    return drop_empty_postseason(out, season)

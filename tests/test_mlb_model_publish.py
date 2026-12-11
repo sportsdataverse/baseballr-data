@@ -250,9 +250,10 @@ def test_publish_uploads_only_this_runs_files_not_stale_tree_files(tmp_path, mon
     )
 
 
-def _stub_savant_models(monkeypatch, pitches: pl.DataFrame) -> list:
+def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=False) -> list:
     """Stub every Savant model the fielding/pitching/hitting computes call,
-    recording the season_type each was asked for."""
+    recording the season_type each was asked for and tagging each frame with it
+    (``_st``); ``empty_postseason`` returns zero-row postseason frames."""
     import importlib
 
     from mlb_model_publish import computes
@@ -263,7 +264,8 @@ def _stub_savant_models(monkeypatch, pitches: pl.DataFrame) -> list:
     def rec(name, frame):
         def f(*a, season_type="regular", **k):
             calls.append((name, season_type))
-            return frame
+            out = frame.with_columns(pl.lit(season_type).alias("_st"))
+            return out.head(0) if empty_postseason and season_type == "postseason" else out
 
         return f
 
@@ -321,6 +323,45 @@ def test_savant_tags_add_postseason_stems_when_the_pull_has_postseason_games(mon
     assert {st for _, st in calls} == {"regular", "postseason"}
     # every model is asked for each season type exactly as often
     assert sum(st == "regular" for _, st in calls) == sum(st == "postseason" for _, st in calls)
+    # and each stem holds its own season type's rows, never the other's
+    for s in regular:
+        assert set(out[s]["_st"]) == {"regular"}, s
+        assert set(out[f"{s}_postseason"]["_st"]) == {"postseason"}, s
+
+
+@pytest.mark.parametrize("family", sorted(SAVANT_STEMS))
+def test_empty_postseason_tables_are_dropped_in_season_and_refused_after(monkeypatch, family, capsys):
+    from datetime import date
+
+    from mlb_model_publish import computes
+
+    pitches = pl.DataFrame({"type": ["X", "X", "X"], "game_type": ["S", "R", "D"]})
+    _stub_savant_models(monkeypatch, pitches, empty_postseason=True)
+    compute = getattr(computes, f"compute_{family}")
+
+    out = compute(date.today().year)
+    assert sorted(out) == sorted(SAVANT_STEMS[family])
+    assert "::warning::" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="finished season"):
+        compute(date.today().year - 1)
+
+
+@pytest.mark.parametrize(
+    "returncode, stderr, ok",
+    [(1, "release not found", True), (1, "no assets match the file pattern", True), (1, "HTTP 502", False)],
+)
+def test_card_fetch_returns_none_only_for_a_missing_card(monkeypatch, returncode, stderr, ok):
+    import subprocess
+
+    from mlb_model_publish import cli
+
+    done = subprocess.CompletedProcess([], returncode, stdout="", stderr=stderr)
+    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: done)
+    if ok:
+        assert cli._fetch_existing_card("mlb_hitting_models", "o/r") is None
+    else:
+        with pytest.raises(RuntimeError, match="HTTP 502"):
+            cli._fetch_existing_card("mlb_hitting_models", "o/r")
 
 
 @pytest.mark.parametrize("family", sorted(SAVANT_STEMS))
@@ -344,7 +385,7 @@ def test_empty_postseason_stems_are_dropped_and_regular_stems_kept():
     empty = pl.DataFrame({"batter": []}, schema={"batter": pl.Int64})
     full = pl.DataFrame({"batter": [1]})
     out = drop_empty_postseason(
-        {"mlb_oaa": empty, "mlb_oaa_postseason": empty, "mlb_xera_postseason": full}
+        {"mlb_oaa": empty, "mlb_oaa_postseason": empty, "mlb_xera_postseason": full}, 9999
     )
     # an empty regular stem stays so build_tag still refuses it
     assert sorted(out) == ["mlb_oaa", "mlb_xera_postseason"]
