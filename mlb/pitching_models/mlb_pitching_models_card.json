@@ -18,24 +18,36 @@
   ],
   "rows_by_season": {
     "2015": {
-      "mlb_xera": 736,
-      "mlb_stuff_plus": 4676,
-      "mlb_command_plus": 883
+      "mlb_xera": 735,
+      "mlb_stuff_plus": 3784,
+      "mlb_command_plus": 735,
+      "mlb_xera_postseason": 99,
+      "mlb_stuff_plus_postseason": 406,
+      "mlb_command_plus_postseason": 99
     },
     "2016": {
       "mlb_xera": 742,
-      "mlb_stuff_plus": 4920,
-      "mlb_command_plus": 916
+      "mlb_stuff_plus": 3880,
+      "mlb_command_plus": 742,
+      "mlb_xera_postseason": 98,
+      "mlb_stuff_plus_postseason": 395,
+      "mlb_command_plus_postseason": 98
     },
     "2017": {
       "mlb_xera": 755,
-      "mlb_stuff_plus": 4459,
-      "mlb_command_plus": 862
+      "mlb_stuff_plus": 3458,
+      "mlb_command_plus": 755,
+      "mlb_xera_postseason": 102,
+      "mlb_stuff_plus_postseason": 387,
+      "mlb_command_plus_postseason": 102
     },
     "2018": {
-      "mlb_xera": 799,
-      "mlb_stuff_plus": 4344,
-      "mlb_command_plus": 902
+      "mlb_xera": 798,
+      "mlb_stuff_plus": 3460,
+      "mlb_command_plus": 798,
+      "mlb_xera_postseason": 110,
+      "mlb_stuff_plus_postseason": 400,
+      "mlb_command_plus_postseason": 110
     },
     "2019": {
       "mlb_xera": 830,
@@ -85,6 +97,7 @@
   },
   "notes": [
     "Command+ carries a DIRECTIONAL gate only (0.04) -- treat it as a weak ordinal signal, not a calibrated scale.",
-    "SIERA-like is not published (coefficients are unfitted literature placeholders); pitch tunneling / sequence run value are not published (no public oracle to gate against)."
+    "SIERA-like is not published (coefficients are unfitted literature placeholders); pitch tunneling / sequence run value are not published (no public oracle to gate against).",
+    "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against the regular-season fit and pass no gate: too few qualified players for the scale and Spearman bands. The gates above apply to the regular-season tables only."
   ]
 }

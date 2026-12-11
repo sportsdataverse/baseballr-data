@@ -18,20 +18,36 @@
   ],
   "rows_by_season": {
     "2015": {
-      "mlb_oaa": 1193,
-      "mlb_catcher_framing": 145
+      "mlb_oaa": 1150,
+      "mlb_oaa_direction": 2976,
+      "mlb_catcher_framing": 109,
+      "mlb_oaa_postseason": 105,
+      "mlb_oaa_direction_postseason": 240,
+      "mlb_catcher_framing_postseason": 17
     },
     "2016": {
-      "mlb_oaa": 1390,
-      "mlb_catcher_framing": 144
+      "mlb_oaa": 1248,
+      "mlb_oaa_direction": 3219,
+      "mlb_catcher_framing": 104,
+      "mlb_oaa_postseason": 115,
+      "mlb_oaa_direction_postseason": 254,
+      "mlb_catcher_framing_postseason": 15
     },
     "2017": {
-      "mlb_oaa": 1470,
-      "mlb_catcher_framing": 148
+      "mlb_oaa": 1253,
+      "mlb_oaa_direction": 3211,
+      "mlb_catcher_framing": 113,
+      "mlb_oaa_postseason": 110,
+      "mlb_oaa_direction_postseason": 251,
+      "mlb_catcher_framing_postseason": 20
     },
     "2018": {
-      "mlb_oaa": 1471,
-      "mlb_catcher_framing": 145
+      "mlb_oaa": 1272,
+      "mlb_oaa_direction": 3270,
+      "mlb_catcher_framing": 117,
+      "mlb_oaa_postseason": 122,
+      "mlb_oaa_direction_postseason": 270,
+      "mlb_catcher_framing_postseason": 18
     },
     "2019": {
       "mlb_oaa": 1548,
@@ -75,6 +91,7 @@
   "notes": [
     "Observed full-season 2024: OAA 0.605, framing 0.468. Ceilings are feature-capped -- the public per-pitch feed lacks fielder start coordinates and receiving data.",
     "mlb_oaa_direction splits each fielder-position into in/back/lateral. Savant splits directional OAA against tracked fielder START coordinates, which the public feed lacks, so the position's own median landing spot stands in (documented approximation). The split re-groups the same scored balls in play rather than re-fitting, so its rows sum exactly to mlb_oaa.",
-    "Catcher throwing/blocking, baserunning and SB value are EXCLUDED: data-ceiling-limited (live floors 0.03-0.073 vs 0.80+ design targets; only ~23% of SB/CS attempts are narrated in this feed)."
+    "Catcher throwing/blocking, baserunning and SB value are EXCLUDED: data-ceiling-limited (live floors 0.03-0.073 vs 0.80+ design targets; only ~23% of SB/CS attempts are narrated in this feed).",
+    "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against the regular-season fit and pass no gate: too few qualified players for the scale and Spearman bands. The gates above apply to the regular-season tables only."
   ]
 }

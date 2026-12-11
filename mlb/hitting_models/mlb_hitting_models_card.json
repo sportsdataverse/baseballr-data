@@ -18,23 +18,31 @@
   ],
   "rows_by_season": {
     "2015": {
-      "mlb_expected_hr": 947,
-      "mlb_expected_stats": 2040
+      "mlb_expected_stats": 964,
+      "mlb_expected_hr": 895,
+      "mlb_expected_stats_postseason": 152,
+      "mlb_expected_hr_postseason": 127
     },
     "2016": {
-      "mlb_batter_projection": 2035,
-      "mlb_expected_hr": 1021,
-      "mlb_expected_stats": 2050
+      "mlb_expected_stats": 969,
+      "mlb_expected_hr": 891,
+      "mlb_expected_stats_postseason": 152,
+      "mlb_expected_hr_postseason": 137,
+      "mlb_batter_projection": 964
     },
     "2017": {
-      "mlb_batter_projection": 2688,
-      "mlb_expected_hr": 1071,
-      "mlb_expected_stats": 2054
+      "mlb_expected_stats": 957,
+      "mlb_expected_hr": 892,
+      "mlb_expected_stats_postseason": 153,
+      "mlb_expected_hr_postseason": 140,
+      "mlb_batter_projection": 1233
     },
     "2018": {
-      "mlb_batter_projection": 3238,
-      "mlb_expected_hr": 1076,
-      "mlb_expected_stats": 2111
+      "mlb_expected_stats": 990,
+      "mlb_expected_hr": 890,
+      "mlb_expected_stats_postseason": 153,
+      "mlb_expected_hr_postseason": 134,
+      "mlb_batter_projection": 1459
     },
     "2019": {
       "mlb_batter_projection": 3295,
@@ -94,6 +102,7 @@
   "notes": [
     "The projection for season S trains only on seasons < S (as-of enforced) and uses the accumulated expected-stats history, so the backfill pays no extra Savant pulls.",
     "The earliest built season carries no projection stem (no prior history inside the run).",
-    "Observed `woba`/`ba` ship beside the expected columns on the SAME denominators, so a luck-vs-skill delta is `xwoba - woba` with no second source. The scale gates are ABSOLUTE bands (the Spearman gates above are rank-based and therefore scale-blind -- that is how the 2026-09-01 mis-scaled seasons shipped)."
+    "Observed `woba`/`ba` ship beside the expected columns on the SAME denominators, so a luck-vs-skill delta is `xwoba - woba` with no second source. The scale gates are ABSOLUTE bands (the Spearman gates above are rank-based and therefore scale-blind -- that is how the 2026-09-01 mis-scaled seasons shipped).",
+    "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against the regular-season fit and pass no gate: too few qualified players for the scale and Spearman bands. The gates above apply to the regular-season tables only."
   ]
 }
