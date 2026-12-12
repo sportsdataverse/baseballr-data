@@ -468,7 +468,11 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
     monkeypatch.setattr(we_mod, "build_we_table", lambda s, r: we)
     monkeypatch.setattr(we_mod, "leverage_index", lambda s, t: li)
     monkeypatch.setattr(we_mod, "mlb_win_expectancy", lambda pbp, res: pl.DataFrame({"w": [1]}))
-    monkeypatch.setattr(we_mod, "mlb_win_probability_added", lambda w: pl.DataFrame({"wpa": [0.1]}))
+    monkeypatch.setattr(
+        we_mod,
+        "mlb_win_probability_added",
+        lambda w: pl.DataFrame({"game_id": ["g1"], "at_bat_index": [0], "wpa": [0.1]}),
+    )
 
     out = computes.compute_game_state(2020)
 
@@ -788,3 +792,65 @@ def test_pooled_we_table_refuses_a_missing_season(monkeypatch):
 
     with pytest.raises(OSError, match="2023"):
         computes.pooled_we_table(2024, _we(2024), fetch=fetch)
+
+
+# 448318 was suspended 2016-07-23 and resumed 07-24: statsapi lists it Final on both dates
+SUSPENDED_PK = 448318
+
+
+def _suspended_season(monkeypatch):
+    """Real 2016-07-23/24 schedule + real 448318 pbp behind the producer's two network seams."""
+    import sportsdataverse.mlb.mlb_api_extra as api_extra
+    import sportsdataverse.mlb.mlb_game_state_constants as gsc
+
+    sched = json.loads((FIX / "schedule_2016_07_23_24.json").read_text(encoding="utf-8"))
+    pbp = pl.read_parquet(FIX / "pbp_suspended_448318_2016.parquet")
+    listed = [g["gamePk"] for d in sched["dates"] for g in d["games"]]
+    assert listed.count(SUSPENDED_PK) == 2  # the fixture still carries the double listing
+    pulled: list[int] = []
+
+    def collect(pks, *, sleep=0.0):
+        pulled.extend(pks)
+        # only the suspended game has a real pbp here; a repeat pull returns it again
+        return pl.concat([pbp for pk in pks if pk == SUSPENDED_PK], how="diagonal_relaxed")
+
+    monkeypatch.setattr(api_extra, "mlb_schedule", lambda season, game_type: sched)
+    monkeypatch.setattr(gsc, "collect_statsapi_pbp", collect)
+    return pbp, pulled
+
+
+def test_suspended_game_is_pulled_once_and_wpa_has_one_row_per_pa(monkeypatch, tmp_path):
+    """NM-0371: a suspended game is listed Final on two dates and was pulled twice.
+    One pull, one mlb_wpa row per real PA (the locked sdv-py also collapses a doubled
+    game, so the pull count is what fails without the dedupe)."""
+    from mlb_model_publish import computes
+
+    pbp, pulled = _suspended_season(monkeypatch)
+    monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    out = computes.compute_game_state(2016, cache_dir=tmp_path)
+
+    assert pulled.count(SUSPENDED_PK) == 1
+    assert len(pulled) == len(set(pulled))
+    wpa = out["mlb_wpa"]
+    # 75 PAs plus the game-end row every game carries (the published 448318 had 151)
+    assert wpa.height == pbp.height + 1 == 76
+    assert wpa.select("game_id", "at_bat_index").is_duplicated().sum() == 0
+
+
+def test_game_state_build_refuses_a_wpa_table_that_repeats_a_game(monkeypatch):
+    """Whatever doubles a game (a double pull, an sdv-py that stops collapsing repeats),
+    the build refuses an mlb_wpa with a repeated PA instead of publishing it."""
+    import sportsdataverse.mlb.mlb_win_expectancy  # noqa: F401 -- populate sys.modules
+    from mlb_model_publish import computes
+
+    we_mod = sys.modules["sportsdataverse.mlb.mlb_win_expectancy"]
+
+    pbp = pl.read_parquet(FIX / "pbp_suspended_448318_2016.parquet")
+    real = we_mod.mlb_win_probability_added
+    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: pbp)
+    monkeypatch.setattr(
+        we_mod, "mlb_win_probability_added", lambda we: pl.concat([real(we), real(we)])
+    )
+    with pytest.raises(ValueError, match=r"mlb_wpa repeats 152 rows in games \['448318'\]"):
+        computes.compute_game_state(2016)

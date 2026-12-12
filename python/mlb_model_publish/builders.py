@@ -132,7 +132,7 @@ def build_tag(
 
 _CARD_META = {
     "mlb_game_state": {
-        "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance",
+        "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance plus a game-end row per game",
         "source": "sdv-py mlb_run_expectancy / mlb_win_expectancy over statsapi.mlb.com regular-season pbp",
         "gates": {
             "re24_vs_tango_max_abs_diff": 0.05,

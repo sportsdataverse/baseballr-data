@@ -97,12 +97,16 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     from sportsdataverse.mlb.mlb_game_state_constants import collect_statsapi_pbp
 
     raw = mlb_schedule(season=season, game_type="R")
-    pks = [
-        int(game["gamePk"])
-        for date_entry in (raw.get("dates") or [])
-        for game in (date_entry.get("games") or [])
-        if (game.get("status") or {}).get("codedGameState") == "F"
-    ]
+    # A suspended game is listed Final on both its start and its resume date
+    # (448318 on 2016-07-23 and -24): pull it once, not once per listing.
+    pks = list(
+        dict.fromkeys(
+            int(game["gamePk"])
+            for date_entry in (raw.get("dates") or [])
+            for game in (date_entry.get("games") or [])
+            if (game.get("status") or {}).get("codedGameState") == "F"
+        )
+    )
     sleep = float(os.environ.get("SDV_MLB_STATSAPI_SLEEP", "0.2"))
     pbp = collect_statsapi_pbp(pks, sleep=sleep)
     if pbp.height > 0:
@@ -314,6 +318,13 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
     check_automatic_runner(pbp, states, season)
     we_table = build_we_table(states, results)
     wpa = mlb_win_probability_added(mlb_win_expectancy(pbp, results))
+    # One row per PA: the 2015-2019 assets shipped suspended games twice (NM-0371).
+    repeated = wpa.filter(wpa.select("game_id", "at_bat_index").is_duplicated())
+    if repeated.height:
+        raise ValueError(
+            f"{season}: mlb_wpa repeats {repeated.height} rows in games "
+            f"{sorted(repeated['game_id'].unique().to_list())}"
+        )
     matrix = mlb_run_expectancy_matrix(pbp=pbp)
 
     thin = (pl.col("n") < THIN_BUCKET_N).alias("thin")
