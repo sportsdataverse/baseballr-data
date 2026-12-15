@@ -74,8 +74,6 @@ def build_side_formats(
     chain -- an R consumer reading a plain serialisation gets a bare data.frame
     and loses the class contract the loaders expect.
     """
-    import gzip
-
     import polars as pl
 
     _, stem = TAGS[dataset]
@@ -83,10 +81,22 @@ def build_side_formats(
     if not src.exists():
         raise FileNotFoundError(f"{src} -- run the producing stage first")
 
-    out.mkdir(parents=True, exist_ok=True)
-    df = pl.read_parquet(src)
     base = pathlib.Path(stem.format(season=season)).stem  # mlb_pbp_2024
+    return write_side_formats(pl.read_parquet(src), base, out, f"MLB {dataset} data")
 
+
+def write_side_formats(df, base: str, out: pathlib.Path, label: str) -> "list[pathlib.Path]":
+    """Write ``<base>.csv.gz`` + ``<base>.rds`` for ``df`` into ``out``.
+
+    Shared by every parquet tag this repo publishes (stage 05, stage 07), so the
+    side formats -- and the rds S3 class chain baseballr's loaders expect --
+    never drift between tags. ``label`` becomes the rds ``baseballr_type``.
+    """
+    import gzip
+
+    import polars as pl
+
+    out.mkdir(parents=True, exist_ok=True)
     made = []
     csv_gz = out / f"{base}.csv.gz"
     # Stream straight into the gzip handle. The previous form wrote the FULL
@@ -118,7 +128,7 @@ def build_side_formats(
             cls=["baseballr_data", "tbl_df", "tbl", "data.table", "data.frame"],
             attributes={
                 "baseballr_timestamp": datetime.now(timezone.utc),
-                "baseballr_type": f"MLB {dataset} data",
+                "baseballr_type": label,
             },
         )
         made.append(rds)
@@ -170,8 +180,11 @@ def publish_season(
                 if not rate_limited or attempt == RL_RETRIES - 1:
                     raise
                 back = RL_BACKOFF * (2**attempt)
-                print(f"    rate limited on {tag}/{base}; sleeping {back}s "
-                      f"(attempt {attempt + 1}/{RL_RETRIES})", flush=True)
+                print(
+                    f"    rate limited on {tag}/{base}; sleeping {back}s "
+                    f"(attempt {attempt + 1}/{RL_RETRIES})",
+                    flush=True,
+                )
                 time.sleep(back)
         return 0
 

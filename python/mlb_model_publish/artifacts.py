@@ -109,6 +109,7 @@ def upload_artifacts(
     dry_run: bool = False,
     runner=None,
     exists_check=None,
+    pkg_function: Optional[str] = None,
 ) -> dict:
     """Upload ``files`` (or ``artifacts_dir.glob(pattern)``), sorted, to the ``tag`` release.
 
@@ -128,6 +129,8 @@ def upload_artifacts(
     published" (stage 05 relies on that), so it must land after its csv.gz/rds.
     ``runner`` and ``exists_check`` are injectable for hermetic testing; an
     injected ``exists_check`` skips the listing and uploads everything.
+    ``pkg_function`` overrides the sidecar's producer/loader name for a tag
+    outside :data:`PKG_FUNCTION` (stage 07's 36 ``mlb_savant_*`` tags).
     """
     run = runner or _gh_runner
     if (files is None) == (pattern is None):
@@ -183,7 +186,10 @@ def upload_artifacts(
     # moved when it did not
     if uploaded:
         upload_release_sidecars(
-            tag, runner=run, pkg_function=PKG_FUNCTION.get(tag, _PRODUCER), repo=repo
+            tag,
+            runner=run,
+            pkg_function=pkg_function or PKG_FUNCTION.get(tag, _PRODUCER),
+            repo=repo,
         )
     return {
         "uploaded": uploaded,

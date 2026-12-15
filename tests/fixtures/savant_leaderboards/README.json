@@ -1,0 +1,93 @@
+{
+ "expected_stats_batter_2024.csv": {
+  "board": "expected_stats",
+  "variant": "batter",
+  "season": 2024,
+  "family": "csv-year",
+  "params": {
+   "year": "2024",
+   "type": "batter"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 36213
+ },
+ "baserunning_run_value_all_2016.csv": {
+  "board": "baserunning_run_value",
+  "variant": "all",
+  "season": 2016,
+  "family": "csv-season_start",
+  "params": {
+   "season_start": "2016",
+   "season_end": "2016"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 46354
+ },
+ "catcher_framing_catcher_2018.csv": {
+  "board": "catcher_framing",
+  "variant": "catcher",
+  "season": 2018,
+  "family": "csv-seasonStart",
+  "params": {
+   "seasonStart": "2018",
+   "seasonEnd": "2018",
+   "type": "catcher"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 14310
+ },
+ "active_spin_spin-based_2024.csv": {
+  "board": "active_spin",
+  "variant": "spin-based",
+  "season": 2024,
+  "family": "csv-year-variant",
+  "params": {
+   "year": "2024_spin-based"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 43435
+ },
+ "running_splits_all_2024.csv": {
+  "board": "running_splits",
+  "variant": "all",
+  "season": 2024,
+  "family": "csv-type-raw",
+  "params": {
+   "year": "2024"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 98910
+ },
+ "fielding_run_value_fielder_2016.html": {
+  "board": "fielding_run_value",
+  "variant": "fielder",
+  "season": 2016,
+  "family": "html-embedded",
+  "params": {
+   "seasonStart": "2016",
+   "seasonEnd": "2016",
+   "type": "fielder"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 286387
+ },
+ "running_splits_percent_2024.csv": {
+  "board": "running_splits",
+  "variant": "percent",
+  "season": 2024,
+  "family": "csv-type-percent",
+  "params": {
+   "year": "2024",
+   "type": "percent"
+  },
+  "captured_on": "2026-12-15",
+  "trimmed_to_rows": 6,
+  "full_bytes": 98910
+ }
+}

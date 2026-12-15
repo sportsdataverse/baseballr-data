@@ -295,6 +295,13 @@ root project); tests from the root: `uv run pytest` (testpaths/pythonpath -> `py
   regular-season fit; spring training, exhibitions and the All-Star Game are in neither.
   A publishing run uploads only the files it just built plus the card, never a glob of
   the committed tree (a stale file there would overwrite a newer release asset).
+- **`python/mlb_raw/savant_leaderboards.py`** (stage 07, `scripts/run_mlb_07_savant_leaderboards.sh`) -- every
+  Baseball Savant leaderboard sdv-py wraps (36; `custom` excluded) through its `mlb_statcast_leaderboard_<board>`
+  wrapper, one committed parquet per board-season under `mlb/savant_leaderboards/<board>/`, published as
+  `mlb_savant_<board>` (parquet + csv.gz + rds). Each board carries its own season parameters: about half of
+  Savant's boards ignore `year` (they read `season_start`/`seasonStart`/`season`) and silently answer with the
+  current season, so every answer is checked (season echo, rows repeated across seasons or variants) before it
+  is banked. Gate + publish: `savant_leaderboards_publish.py`.
 - **`python/ncaa_pbp/`** — the NCAA baseball pbp discover+capture producer (patchright browser
   transport + residential proxy pool via `NCAA_PROXY_POOL`); see `python/ncaa_pbp/README.md`.
   Entry (run from `python/`): `uv run python -m ncaa_pbp.run`.
