@@ -237,6 +237,59 @@ def test_gate_and_dry_run_publish(tmp_path, served, monkeypatch):
     assert not list(tmp_path.glob(".publish_tmp_*"))
 
 
+def test_gate_fails_an_undeclared_row_cap(tmp_path, monkeypatch):
+    # swing_take answered exactly 300 rows for every group and season
+    from sportsdataverse.mlb.mlb_statcast_parsers import parse_mlb_statcast_leaderboard
+
+    xs = parse_mlb_statcast_leaderboard(_text("expected_stats_batter_2024.csv"))
+    monkeypatch.setattr(slp, "LAST_SEASON", 2026)
+
+    def gate(cap):
+        board = sl.Board(2024, sl.YEAR, sl._types("batter"), cap=cap)
+        monkeypatch.setitem(sl.BOARDS, "expected_stats", board)
+        for i, s in enumerate((2024, 2025, 2026)):
+            out = sl.board_path(tmp_path, "expected_stats", s)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            frame = xs.with_columns(year=pl.lit(s, pl.Int64), pa=pl.col("pa") + i)
+            sl.assemble("expected_stats", s, {"batter": frame}).write_parquet(out)
+        return slp.gate_board(tmp_path, "expected_stats", {})
+
+    assert gate(None)["failures"] == [
+        f"batter: {xs.height} rows in every season -- an undeclared row cap?"
+    ]
+    assert gate(xs.height)["ok"]
+    assert gate(xs.height - 1)["failures"] == [
+        f"batter: {xs.height} rows, over the declared cap of {xs.height - 1}"
+    ]
+    assert "300 players with the most pitches" in sl.BOARDS["swing_take"].note
+
+
+def test_gate_fails_unpinned_dtypes(tmp_path, monkeypatch):
+    from sportsdataverse.mlb.mlb_statcast_parsers import parse_mlb_statcast_leaderboard
+
+    xs = parse_mlb_statcast_leaderboard(_text("expected_stats_batter_2024.csv"))
+    board = sl.Board(2024, sl.YEAR, sl._types("batter"), dtypes={"pa": "Int64", "ba": "Float64"})
+    monkeypatch.setitem(sl.BOARDS, "expected_stats", board)
+    monkeypatch.setattr(slp, "LAST_SEASON", 2025)
+
+    def gate(second):
+        for s, frame in ((2024, xs), (2025, second.with_columns(year=pl.lit(2025, pl.Int64)))):
+            out = sl.board_path(tmp_path, "expected_stats", s)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            sl.assemble("expected_stats", s, {"batter": frame}).write_parquet(out)
+        return slp.gate_board(tmp_path, "expected_stats", {})["failures"]
+
+    raw = xs.with_columns(pl.col("pa").cast(pl.String), ba=pl.lit(None, pl.String))
+    assert gate(raw) == [
+        "2025: column 'pa' stores numbers as text",
+        "2025: column 'pa' is String, but Int64 in 2024",
+        "2025: column 'ba' is String, but Float64 in 2024",
+    ]
+    assert gate(sl.pin_dtypes(raw, board)) == []
+    with pytest.raises(pl.exceptions.InvalidOperationError):
+        sl.pin_dtypes(raw.with_columns(pa=pl.lit("n/a")), board)
+
+
 def test_gate_fails_identical_variants_and_string_ids(tmp_path, monkeypatch):
     from sportsdataverse.mlb.mlb_statcast_parsers import parse_mlb_statcast_leaderboard
 
@@ -329,3 +382,55 @@ def test_publish_creates_missing_release_and_uploads_only_its_tag(tmp_path, serv
         f"{tag}_2016.parquet",
     ]
     assert all(c[2] == tag for c in uploads) and st["created"] and st["uploaded"] == 3
+
+    # a rerun that uploads nothing still refreshes the notes, and stamps the release when an
+    # earlier run died between the last upload and the sidecars
+    digests = {
+        f"{tag}_2016.parquet": artifacts.file_sha256(
+            sl.board_path(tmp_path, "baserunning_run_value", 2016)
+        ),
+        f"{tag}_2016.csv.gz": "sha256:x",
+        f"{tag}_2016.rds": "sha256:x",
+    }
+    monkeypatch.setattr(artifacts, "release_digests", lambda tag, repo: digests)
+    for stamped in (False, True):
+        if stamped:
+            digests["timestamp.txt"] = "sha256:x"
+        gh_calls.clear()
+        runner_calls.clear()
+        st = slp.publish_board(
+            tmp_path,
+            "baserunning_run_value",
+            g,
+            manifest,
+            dry_run=False,
+            runner=runner_calls.append,
+        )
+        assert not st["created"] and st["uploaded"] == 0 and st["skipped"] == 3
+        assert [c[:3] for c in gh_calls] == [["release", "edit", tag]]
+        sent = {pathlib.Path(c[3]).name for c in runner_calls if c[:2] == ["release", "upload"]}
+        assert ("timestamp.txt" in sent) is not stamped
+
+
+def test_publish_stops_at_the_first_failed_board(tmp_path, monkeypatch, capsys):
+    asked = []
+
+    def fail(root, name, *a, **k):
+        asked.append(name)
+        raise RuntimeError("gh: You have exceeded a secondary rate limit")
+
+    monkeypatch.setattr(
+        slp,
+        "gate_board",
+        lambda root, name, manifest: {
+            "ok": True,
+            "seasons": {},
+            "drift": [],
+            "variants": [],
+            "failures": [],
+        },
+    )
+    monkeypatch.setattr(slp, "publish_board", fail)
+    args = ["publish", "--publish", "--root", str(tmp_path), "--boards", "poptime,sprint_speed"]
+    assert slp.main(args) == 1
+    assert asked == ["poptime"] and "STOPPED" in capsys.readouterr().out

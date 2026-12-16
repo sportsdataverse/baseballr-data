@@ -7,8 +7,13 @@ GATE (offline, on the committed tree), per board:
 * every file has rows; ids are ``Int64``;
 * no variant's rows repeat across two seasons (Savant ignoring the season) or
   across two variants of one season (Savant ignoring the variant);
-* column drift across seasons is REPORTED (Savant adds columns over the years),
-  not failed.
+* no variant answers the same row count every season unless the board declares
+  that ``cap`` (Savant cutting the answer short);
+* a column keeps one dtype in every season and no number is stored as text
+  (``*_formatted`` display columns aside): either one means the board's ``dtypes``
+  needs an entry;
+* columns added or dropped across seasons are REPORTED (Savant adds columns over
+  the years), not failed.
 
 PUBLISH reuses the repo's helpers exactly as stage 05 does: csv.gz + rds are built
 by :func:`mlb_raw.publish.write_side_formats` into a temporary directory under the
@@ -52,6 +57,7 @@ def board_files(root: pathlib.Path, name: str) -> "dict[int, pathlib.Path]":
 
 
 _DIGITS = r"^-?\d+(\.0+)?$"
+_NUMBER = r"^\s*-?(\d+\.?\d*|\.\d+)\s*$"
 
 
 def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) -> dict:
@@ -62,7 +68,7 @@ def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) ->
     Empty seasons before the first season with rows are the board's real start;
     after the last they are reported (a season Savant has not published yet);
     between two seasons with rows they fail. Anything neither banked nor recorded
-    fails. Reported, not failed: column-name and dtype drift across seasons, a
+    fails. Reported, not failed: column-name drift across seasons, a
     variant Savant answered empty, a season far below the board's median rows.
     """
     import polars as pl
@@ -97,6 +103,8 @@ def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) ->
         elif s > hi:
             res["notes"].append(f"{s}: Savant answered empty (after the last season with rows)")
     seen_season: dict = {}
+    dtypes: dict = {}  # column -> (dtype, first season seen)
+    counts: dict = {}  # variant -> row count per season
     prev_schema = None
     for s in sorted(files):
         try:
@@ -118,6 +126,12 @@ def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) ->
             col = df.get_column(c)
             if t != pl.String or col.drop_nulls().str.contains(_DIGITS).all():
                 res["failures"].append(f"{s}: id column {c!r} is {t}, not Int64")
+        for c, t in df.schema.items():
+            if t != pl.String or is_id_column(c) or c.endswith("_formatted"):
+                continue
+            vals = df.get_column(c).drop_nulls()
+            if vals.len() and vals.str.contains(_NUMBER).all():
+                res["failures"].append(f"{s}: column {c!r} stores numbers as text")
         rows_v = (entries.get(str(s)) or {}).get("variants", {})
         for v in board.variants:
             if v not in variants_in:
@@ -131,7 +145,9 @@ def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) ->
         digests: dict = {}
         for v in variants_in:
             res["variants"].add(v)
-            d = variant_digest(df.filter(pl.col("variant") == v))
+            rows = df.filter(pl.col("variant") == v)
+            counts.setdefault(v, []).append(rows.height)
+            d = variant_digest(rows)
             if d in digests:
                 res["failures"].append(
                     f"{s}: variants {digests[d]!r} and {v!r} hold identical rows"
@@ -144,16 +160,18 @@ def gate_board(root: pathlib.Path, name: str, manifest: "dict | None" = None) ->
         if prev_schema is not None:
             added = sorted(set(schema) - set(prev_schema))
             dropped = sorted(set(prev_schema) - set(schema))
-            retyped = sorted(
-                f"{c}:{prev_schema[c]}->{schema[c]}"
-                for c in set(schema) & set(prev_schema)
-                if schema[c] != prev_schema[c]
-            )
-            if added or dropped or retyped:
-                res["drift"].append(
-                    {"season": s, "added": added, "dropped": dropped, "retyped": retyped}
-                )
+            if added or dropped:
+                res["drift"].append({"season": s, "added": added, "dropped": dropped})
+        for c, t in schema.items():
+            t0, s0 = dtypes.setdefault(c, (t, s))
+            if t != t0:
+                res["failures"].append(f"{s}: column {c!r} is {t}, but {t0} in {s0}")
         prev_schema = schema
+    for v, ns in counts.items():
+        if board.cap is not None and max(ns) > board.cap:
+            res["failures"].append(f"{v}: {max(ns)} rows, over the declared cap of {board.cap}")
+        elif board.cap is None and len(ns) >= 3 and len(set(ns)) == 1:
+            res["failures"].append(f"{v}: {ns[0]} rows in every season -- an undeclared row cap?")
     if res["seasons"]:
         med = sorted(res["seasons"].values())[len(res["seasons"]) // 2]
         for s, n in res["seasons"].items():
@@ -225,7 +243,12 @@ def publish_board(
     root: pathlib.Path, name: str, g: dict, manifest: dict, *, dry_run: bool, runner=None
 ) -> dict:
     import polars as pl
-    from mlb_model_publish.artifacts import release_digests, upload_artifacts
+    from mlb_model_publish.artifacts import (
+        _gh_runner,
+        release_digests,
+        upload_artifacts,
+        upload_release_sidecars,
+    )
 
     from mlb_raw.publish import write_side_formats
 
@@ -273,8 +296,11 @@ def publish_board(
         r = upload_artifacts(
             stage, tag, REPO, files=made, dry_run=dry_run, runner=runner, pkg_function=PRODUCER
         )
-    if not dry_run and not created and r.get("uploaded"):
-        # new seasons landed on an existing release: its seasons/rows/dates text is stale
+    if not dry_run and not r["uploaded"] and "timestamp.txt" not in release_digests(tag, REPO):
+        # an earlier run uploaded every asset and died before the stamp
+        upload_release_sidecars(tag, runner=runner or _gh_runner, pkg_function=PRODUCER, repo=REPO)
+    if not dry_run and not created:
+        # a rerun may carry new seasons or a corrected note: keep the text current
         e = _gh(["release", "edit", tag, "-R", REPO, "--notes", body])
         if e.returncode:
             raise RuntimeError(f"gh release edit {tag}: {e.stderr.strip()}")
@@ -334,6 +360,11 @@ def main(argv: "list[str] | None" = None) -> int:
         except Exception as exc:  # noqa: BLE001 - one board must not stop the others
             print(f"PUBLISH {b}: FAILED {type(exc).__name__}: {exc}", flush=True)
             rc = 1
+            if a.publish:
+                # gh failed: a rate limit or an outage would fail every board after this one
+                # too and leave half-filled public releases. Rerun to resume.
+                print("STOPPED: rerun the same command to resume", flush=True)
+                break
         if a.publish:
             time.sleep(2)  # GitHub's secondary (upload) rate limit
     return rc

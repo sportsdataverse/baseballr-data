@@ -79,13 +79,28 @@ class Board:
     ``first`` is the board's own first season (the earliest its page offers).
     ``season`` is the season-parameter template; ``variants`` maps a variant
     name to its extra parameters (templated like ``season``). ``all`` is the
-    single-view variant.
+    single-view variant. ``cap`` is the row limit Savant puts on every answer of
+    a board that is cut short; the gate fails a capped board that does not say so.
+    ``dtypes`` pins columns whose type Savant's CSV leaves open (an all-blank or
+    all-integral season reads differently from the next), so every season of a
+    board concatenates.
     """
 
     first: int
     season: dict
     variants: dict = field(default_factory=lambda: {"all": {}})
     note: str = ""
+    cap: Optional[int] = None
+    dtypes: dict = field(default_factory=dict)  # column -> polars dtype name
+
+
+#: Every park-factor number comes as text from the page's embedded JSON.
+_PARK_INTS = ("key_is_year_rolling", "key_num_years_rolling", "key_year", "n_pa") + tuple(
+    f"index_{m}"
+    for m in (
+        "runs woba wobatto wobacon xwobacon xbacon obp so bb bacon hits 1b 2b 3b hr hardhit"
+    ).split()
+)
 
 
 def _types(*names: str, key: str = "type") -> dict:
@@ -97,7 +112,7 @@ BOARDS: "dict[str, Board]" = {
         2017,
         {},
         {"spin-based": {"year": "{season}_spin-based"}, "observed": {"year": "{season}_observed"}},
-        "variant = Savant's active-spin method (spin-based / observed)",
+        "variant = Savant's active-spin method; `spin-based` starts in 2020",
     ),
     "arm_angles": Board(2020, SEASON, _types("pitcher")),
     "arm_strength": Board(2020, YEAR, _types("player")),
@@ -111,10 +126,26 @@ BOARDS: "dict[str, Board]" = {
     "catcher_framing": Board(2018, CAMEL, _types("catcher", "pitcher", "batter")),
     "catcher_stance": Board(2020, CAMEL, _types("catcher", "pitcher", "batter")),
     "catcher_throwing": Board(2016, SNAKE),
-    "exit_velocity_barrels": Board(2015, YEAR, _types("batter", "pitcher")),
+    "exit_velocity_barrels": Board(
+        2015, YEAR, _types("batter", "pitcher"), dtypes={"avg_hr_distance": "Float64"}
+    ),
     "expected_stats": Board(2015, YEAR, _types("batter", "pitcher")),
-    "fielding_run_value": Board(2016, CAMEL, _types("fielder", "pitcher", "batter")),
-    "home_runs": Board(2019, YEAR, _types("Batter", "Pitcher", key="player_type")),
+    "fielding_run_value": Board(
+        2016,
+        CAMEL,
+        _types("fielder", "pitcher", "batter"),
+        "`fielder` is the player's own fielding; `pitcher` is the defense behind that pitcher and "
+        "`batter` the defense against that batter",
+        dtypes=dict.fromkeys(
+            ("fielding_runs_prevented_on_rec1b", "blocking_runs", "abs_runs"), "Float64"
+        ),
+    ),
+    "home_runs": Board(
+        2019,
+        YEAR,
+        _types("Batter", "Pitcher", key="player_type"),
+        "counts include postseason home runs",
+    ),
     "outfield_directional_oaa": Board(2016, YEAR),
     "outfield_jump": Board(2016, YEAR),
     "outs_above_average": Board(
@@ -135,15 +166,32 @@ BOARDS: "dict[str, Board]" = {
                 )
             },
         },
-        "variant = fielding position (all = every position, the player's total)",
+        "variant = fielding position; `all` is the player's total over every position, under "
+        "Savant's default minimum, so some players appear only under a position",
     ),
-    "park_factors": Board(2015, YEAR, _types("year"), "Savant's default 3-year rolling window"),
+    "park_factors": Board(
+        2015,
+        YEAR,
+        _types("year"),
+        "Savant's default 3-year rolling window ending in the file's season; `year_range` names the "
+        "seasons, and a newer park can cover fewer",
+        dtypes=dict.fromkeys(_PARK_INTS, "Int64"),
+    ),
     "percentile_rankings": Board(2015, YEAR, _types("batter", "pitcher")),
     "pitch_arsenal_stats": Board(2019, YEAR, _types("pitcher", "batter")),
     "pitch_arsenals": Board(
-        2008, YEAR, _types("avg_speed", "n_", "avg_spin"), "variant = metric (speed / usage / spin)"
+        2008,
+        YEAR,
+        _types("avg_speed", "n_", "avg_spin"),
+        "variant = metric per pitch type: `avg_speed` mph, `avg_spin` rpm, `n_` usage percent; "
+        "Savant has no spin values before 2015",
     ),
-    "pitch_movement": Board(2017, YEAR, {"all": {"pitch_type": "ALL"}}),
+    "pitch_movement": Board(
+        2017,
+        YEAR,
+        {"all": {"pitch_type": "ALL"}},
+        dtypes={"rise": "Float64", "tail": "Float64"},
+    ),
     "pitch_tempo": Board(2010, SNAKE, _types("Pit", "Bat")),
     "pitcher_running_game": Board(2016, SNAKE),
     "poptime": Board(2015, YEAR),
@@ -151,10 +199,26 @@ BOARDS: "dict[str, Board]" = {
     "spin_direction": Board(2020, YEAR, {"all": {"pitch_type": "ALL"}}),
     "sprint_speed": Board(2015, YEAR),
     "swing_path": Board(2023, CAMEL, _types("batter")),
-    "swing_take": Board(2008, YEAR, _types("Batter", "Pitcher", key="group")),
+    # The CSV stops at 300 rows: checked against pitch-level Statcast 2015-2019, they
+    # are the 300 players with the most pitches in the group.
+    "swing_take": Board(
+        2008,
+        YEAR,
+        _types("Batter", "Pitcher", key="group"),
+        "Savant answers only the 300 players with the most pitches per variant and season, "
+        "so this is not every player",
+        cap=300,
+    ),
     "swing_timing": Board(2023, {"season[]": "{season}"}, _types("batter", "pitcher")),
     "timer_infractions": Board(2023, SEASON, _types("Pit", "Bat", "Cat")),
-    "year_to_year": Board(2017, YEAR, _types("Batter", "Pitcher", key="group")),
+    "year_to_year": Board(
+        2017,
+        YEAR,
+        _types("Batter", "Pitcher", key="group"),
+        "Savant's default metric, hard-hit percent, for the players with both the file's season and "
+        "the next one; every file repeats a player's values for all seasons, so stacking files "
+        "repeats players",
+    ),
 }
 
 #: Columns that hold an id and are pinned to Int64 (exact names, plus any ``*_id``).
@@ -231,6 +295,15 @@ def pin_ids(df, where: str):
         if out.get_column(c).null_count() != before_n:
             raise IdCastError(f"{where}: casting {c!r} to Int64 lost values")
     return out, left
+
+
+def pin_dtypes(df, board: Board):
+    """Cast the board's declared columns; a value that does not fit raises."""
+    import polars as pl
+
+    return df.with_columns(
+        pl.col(c).cast(getattr(pl, t)) for c, t in board.dtypes.items() if c in df.columns
+    )
 
 
 def frame_digest(df) -> str:
@@ -380,6 +453,7 @@ def fetch_variant(
     counters.ok += 1
     check_season_echo(df, season, where)
     df, left = pin_ids(df, where)
+    df = pin_dtypes(df, board)
     if left:
         print(f"  NOTE {where}: id-named columns left as read (not integer): {left}", flush=True)
     print(
