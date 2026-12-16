@@ -333,7 +333,8 @@ gt_show(
   published OAA| = 3.6e-15, opportunities exact. The direction proxy and its
   confound with the catch surface's depth term are documented above — read it
   as a within-direction comparison, not a calibrated value decomposition.
-- **Not published:** catcher throwing (0.476 vs Savant's 2024 board) carries
-  real signal and is the next candidate. Blocking (0.157), baserunning (0.102)
-  and SB value (0.007) do not track Savant yet; only ~23% of SB/CS attempts are
-  narrated in the public feed.
+- **Not published:** catcher throwing reads 0.476 against Savant's 2024 board but
+  ranges from 0.196 (2026) to 0.581 (2017) over 2016-2026, on a median of 3
+  attempts per catcher-season: the pitch feed narrates ~400 attempts a season,
+  MLB's play-by-play records them all. Rebuilding it on that input comes first.
+  Blocking (0.157), baserunning (0.102) and SB value (0.007) do not track Savant.
