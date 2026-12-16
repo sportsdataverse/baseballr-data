@@ -120,9 +120,9 @@
     "oaa_direction_partition_max_abs_diff": 1e-09
   },
   "notes": [
-    "Observed full-season 2024: OAA 0.605, framing 0.468. Ceilings are feature-capped -- the public per-pitch feed lacks fielder start coordinates and receiving data.",
+    "Observed full-season 2024 Pearson vs Savant: OAA 0.607 (272 fielders), framing 0.884 (58 catchers). Until 2026-12-16 this card said 0.468 for framing and called it feature-capped: that oracle file held partial 2026 data, not 2024. OAA still lacks fielder start coordinates. The framing gate above predates the correction.",
     "mlb_oaa_direction splits each fielder-position into in/back/lateral. Savant splits directional OAA against tracked fielder START coordinates, which the public feed lacks, so the position's own median landing spot stands in (documented approximation). The split re-groups the same scored balls in play rather than re-fitting, so its rows sum exactly to mlb_oaa.",
-    "Catcher throwing/blocking, baserunning and SB value are EXCLUDED: data-ceiling-limited (live floors 0.03-0.073 vs 0.80+ design targets; only ~23% of SB/CS attempts are narrated in this feed).",
+    "Catcher throwing/blocking, baserunning and SB value are not published. Full-season 2024 Pearson vs Savant, against the true 2024 boards: throwing 0.476, blocking 0.157, baserunning 0.102, SB value 0.007. Only ~23% of SB/CS attempts are narrated in this feed.",
     "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against the regular-season fit and pass no gate: too few qualified players for the scale and Spearman bands. The gates above apply to the regular-season tables only."
   ]
 }

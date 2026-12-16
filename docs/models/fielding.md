@@ -12,15 +12,16 @@ in-season.
 The design constraint is stated up front because it prices the gates:
 the public feed lacks fielder start coordinates, so OAA here conditions
 on batted-ball properties and fielder identity rather than true
-opportunity geometry — a **feature-capped ceiling that is priced into
-the gates** (OAA full-season Pearson vs Savant’s live OAA ≥ 0.55;
-framing ≥ 0.40) instead of hidden. The registry also records what is
-deliberately NOT published from this family (catcher throwing/blocking,
-baserunning, SB value): their live floors of 0.03–0.073 against 0.80+
-design targets are data-ceiling-limited, recorded so nobody “finds” the
-gap later.
+opportunity geometry — a **ceiling that is priced into the OAA gate**
+(full-season Pearson vs Savant’s OAA ≥ 0.55; observed 0.607 on 2024)
+instead of hidden. Framing has no such ceiling: it reads 0.884 against
+Savant’s 2024 board. Earlier versions of this page said 0.468, because
+that oracle file held partial 2026 data. The registry also records what
+is NOT published from this family, with its full-season 2024 Pearson:
+catcher throwing 0.476, blocking 0.157, baserunning 0.102, SB value
+0.007.
 
-Given that ceiling, the evaluation that matters most is **year-over-year
+Given the OAA ceiling, the evaluation that matters most is **year-over-year
 reliability** — whether the surviving metrics measure something stable
 about the fielder rather than re-rolling noise annually. That is
 computed below across every adjacent committed season pair, per position
@@ -292,7 +293,7 @@ alt="Framing runs, season S vs season S+1 — the most reliable fielding skill."
 Framing is famously the stickiest defensive skill and the reliability
 table reproduces that: catcher framing tops the list, while OAA
 reliability varies by position with the infield generally steadier than
-the outfield at these sample sizes. This is the correct lens for a
+the outfield at these sample sizes. For OAA this is the correct lens on a
 feature-capped model — even without start coordinates, a metric that
 correlates season-over-season is measuring the fielder, not the noise.
 
@@ -542,8 +543,8 @@ height="42" /> | JJ Wetherholt | 4 | 397 | 12.9 |
 
 - **Start-coordinate ceiling** — the single biggest gain would be
   fielder positioning data, which the public feed does not carry; until
-  then the gates stay at their priced-in floors (OAA ≥ 0.55, framing ≥
-  0.40 vs live).
+  then the OAA gate stays at its priced-in floor (≥ 0.55 vs live). The
+  framing gate (≥ 0.40) predates the corrected 0.884 and is due to rise.
 - **Resolved (2026-09-02, PR \#14):** per-direction OAA ships as
   `mlb_oaa_direction` (in / back / lateral). Validated on the real 2021
   season: all 1,832 fielder-positions survive, max \|sum(direction OAA)
@@ -551,7 +552,7 @@ height="42" /> | JJ Wetherholt | 4 | 397 | 12.9 |
   and its confound with the catch surface’s depth term are documented
   above — read it as a within-direction comparison, not a calibrated
   value decomposition.
-- **Known issue:** the registry’s deliberately-unpublished surfaces
-  (catcher throwing/blocking, baserunning, SB value) remain
-  data-ceiling-limited (live floors 0.03–0.073 vs 0.80+ design targets)
-  — recorded so the gap is never “discovered”.
+- **Not published:** catcher throwing (0.476 vs Savant’s 2024 board)
+  carries real signal and is the next candidate. Blocking (0.157),
+  baserunning (0.102) and SB value (0.007) do not track Savant yet; only
+  ~23% of SB/CS attempts are narrated in the public feed.
