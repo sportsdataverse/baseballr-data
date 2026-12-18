@@ -83,6 +83,8 @@ jobs:
           from sportsdataverse.mlb.mlb_run_expectancy import mlb_run_expectancy_matrix
           from sportsdataverse.mlb.mlb_expected_stats import mlb_expected_stats
           from sportsdataverse.mlb.mlb_fielding_oaa import mlb_fielding_oaa
+          from sportsdataverse.mlb.mlb_catcher_defense import mlb_catcher_throwing
+          from sportsdataverse.mlb.mlb_stolen_base import sb_attempts_from_statsapi
           from sportsdataverse.mlb.mlb_stuff_plus import mlb_stuff_plus
           import importlib.metadata as md
           print('mlb model surface OK (sportsdataverse', md.version('sportsdataverse'), ')')

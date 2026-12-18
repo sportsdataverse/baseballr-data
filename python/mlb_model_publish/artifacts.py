@@ -29,12 +29,9 @@ _RELEASE_BODY = {
         "mlb_expected_home_runs / mlb_batter_projection over Baseball Savant."
     ),
     "mlb_fielding_models": (
-        "MLB fielding models per season: outs above average per (fielder, "
-        "position) (full-season Pearson 0.605 vs Savant OAA) and catcher "
-        "framing (0.468 vs Savant). Catcher throwing/blocking and baserunning "
-        "are deliberately EXCLUDED -- the public per-pitch feed lacks the "
-        "tracking data (documented data ceiling). Built by sdv-py's "
-        "mlb_fielding_oaa / mlb_catcher_framing over Baseball Savant."
+        "MLB fielding models by season include outs above average, catcher framing "
+        "and catcher throwing. Throwing combines StatsAPI runner events with Savant "
+        "pitches. No Savant check for 2015 or postseason throwing. See the model card."
     ),
     "mlb_pitching_models": (
         "MLB pitching models per season: xERA (MAE <= 0.30 vs Savant xERA), "

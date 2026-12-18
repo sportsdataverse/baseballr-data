@@ -1,0 +1,54 @@
+[
+  {
+    "gamePk": 823543,
+    "gameData": {
+      "status": {
+        "abstractGameState": "Preview",
+        "codedGameState": "S",
+        "detailedState": "Scheduled",
+        "statusCode": "S",
+        "startTimeTBD": false,
+        "abstractGameCode": "P"
+      }
+    },
+    "liveData": {
+      "plays": {
+        "allPlays": []
+      }
+    }
+  },
+  {
+    "gamePk": 823543,
+    "gameData": {
+      "status": {
+        "abstractGameState": "Final",
+        "codedGameState": "F",
+        "detailedState": "Final",
+        "statusCode": "F",
+        "startTimeTBD": false,
+        "abstractGameCode": "F"
+      }
+    },
+    "liveData": {
+      "plays": {
+        "allPlays": [
+          {
+            "about": {
+              "atBatIndex": 0,
+              "halfInning": "top",
+              "isTopInning": true,
+              "inning": 1,
+              "startTime": "2026-09-22T17:08:17.324Z",
+              "endTime": "2026-09-22T17:09:38.628Z",
+              "isComplete": true,
+              "isScoringPlay": false,
+              "hasReview": false,
+              "hasOut": true,
+              "captivatingIndex": 14
+            }
+          }
+        ]
+      }
+    }
+  }
+]

@@ -180,11 +180,17 @@ _CARD_META = {
         ],
     },
     "mlb_fielding_models": {
-        "grain": "oaa: one row per (fielder_id, position, season); oaa_direction: one row per (fielder_id, position, direction, season); catcher_framing: one row per catcher-season",
-        "source": "sdv-py mlb_fielding_oaa / mlb_catcher_framing over Baseball Savant (balls in play = type=='X')",
+        "grain": "oaa: one row per (fielder_id, position, season); oaa_direction: one row per (fielder_id, position, direction, season); catcher_framing and catcher_throwing: one row per catcher-season per table",
+        "source": "sdv-py mlb_fielding_oaa / mlb_catcher_framing / mlb_catcher_throwing over Baseball Savant pitches and StatsAPI runner events",
         "gates": {
             "oaa_full_season_pearson_live": 0.55,
             "framing_full_season_pearson_live": 0.40,
+            "throwing_attempts_pearson_min": 0.95,
+            "throwing_attempt_total_relative_error_max": 0.10,
+            "throwing_runs_pearson_min": 0.70,
+            "throwing_runs_pearson_min_2020": 0.60,
+            "throwing_runs_year_over_year_min": 0.25,
+            "throwing_runs_full_season_sd_ratio": [0.60, 1.25],
             # REGISTRY.md lists the partition as a publish gate, so the card must
             # declare its tolerance; test_fielding_direction_splits_sum_to_the_
             # published_oaa enforces it (observed max drift 3.6e-15 on 2021).
@@ -202,10 +208,19 @@ _CARD_META = {
             " median landing spot stands in (documented approximation). The"
             " split re-groups the same scored balls in play rather than"
             " re-fitting, so its rows sum exactly to mlb_oaa.",
-            "Catcher throwing/blocking, baserunning and SB value are not"
-            " published. Full-season 2024 Pearson vs Savant, against the true 2024"
-            " boards: throwing 0.476, blocking 0.157, baserunning 0.102, SB value"
-            " 0.007. Only ~23% of SB/CS attempts are narrated in this feed.",
+            "Catcher throwing covers the lead runner's steal of second or third on a pitch"
+            " with nobody on third. A caught stealing requires catcher credit. Excludes"
+            " pickoffs. throwing_runs is 0.642 times caught stealings above the"
+            " regular-season league expectation by attempted base.",
+            "No Savant check for 2015 or postseason. In the 2016–2026 regular seasons,"
+            " per-catcher attempt correlations were at least 0.995 and run correlations"
+            " at least 0.858. The 2023–2026 holdout ranged from 0.899 to 0.926 for runs."
+            " Year-over-year correlation was 0.292 over 457 pairs, versus Savant's 0.381."
+            " The full-season spread gate excludes 2020.",
+            "Those checks used the frozen validation inputs. Final StatsAPI feeds"
+            " recovered two additional regular-season attempts (game 823543) and"
+            " two postseason attempts (849817) for the 2026 publication.",
+            "Blocking, baserunning and SB value remain unpublished.",
         ],
     },
     "mlb_pitching_models": {
