@@ -1,4 +1,4 @@
-"""Stage 04 — MLB fielding models (OAA / catcher framing).
+"""Stage 04 — MLB fielding models (OAA / catcher framing / throwing).
 
 Thin numbered entry over ``mlb_model_publish fielding`` (build + gate + publish
 fused; gates live in `_CARD_META`). Compute-on-demand family: no fingerprint

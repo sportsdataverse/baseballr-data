@@ -1,7 +1,7 @@
 {
   "tag": "mlb_fielding_models",
-  "grain": "oaa: one row per (fielder_id, position, season); oaa_direction: one row per (fielder_id, position, direction, season); catcher_framing: one row per catcher-season",
-  "source": "sdv-py mlb_fielding_oaa / mlb_catcher_framing over Baseball Savant (balls in play = type=='X')",
+  "grain": "oaa: one row per (fielder_id, position, season); oaa_direction: one row per (fielder_id, position, direction, season); catcher_framing and catcher_throwing: one row per catcher-season per table",
+  "source": "sdv-py mlb_fielding_oaa / mlb_catcher_framing / mlb_catcher_throwing over Baseball Savant pitches and StatsAPI runner events",
   "seasons": [
     2015,
     2016,
@@ -23,7 +23,9 @@
       "mlb_catcher_framing": 109,
       "mlb_oaa_postseason": 105,
       "mlb_oaa_direction_postseason": 240,
-      "mlb_catcher_framing_postseason": 17
+      "mlb_catcher_framing_postseason": 17,
+      "mlb_catcher_throwing": 99,
+      "mlb_catcher_throwing_postseason": 15
     },
     "2016": {
       "mlb_oaa": 1248,
@@ -31,7 +33,9 @@
       "mlb_catcher_framing": 104,
       "mlb_oaa_postseason": 115,
       "mlb_oaa_direction_postseason": 254,
-      "mlb_catcher_framing_postseason": 15
+      "mlb_catcher_framing_postseason": 15,
+      "mlb_catcher_throwing": 97,
+      "mlb_catcher_throwing_postseason": 12
     },
     "2017": {
       "mlb_oaa": 1253,
@@ -39,7 +43,9 @@
       "mlb_catcher_framing": 113,
       "mlb_oaa_postseason": 110,
       "mlb_oaa_direction_postseason": 251,
-      "mlb_catcher_framing_postseason": 20
+      "mlb_catcher_framing_postseason": 20,
+      "mlb_catcher_throwing": 103,
+      "mlb_catcher_throwing_postseason": 11
     },
     "2018": {
       "mlb_oaa": 1272,
@@ -47,7 +53,9 @@
       "mlb_catcher_framing": 117,
       "mlb_oaa_postseason": 122,
       "mlb_oaa_direction_postseason": 270,
-      "mlb_catcher_framing_postseason": 18
+      "mlb_catcher_framing_postseason": 18,
+      "mlb_catcher_throwing": 108,
+      "mlb_catcher_throwing_postseason": 14
     },
     "2019": {
       "mlb_oaa": 1321,
@@ -55,7 +63,9 @@
       "mlb_catcher_framing": 113,
       "mlb_oaa_postseason": 108,
       "mlb_oaa_direction_postseason": 251,
-      "mlb_catcher_framing_postseason": 16
+      "mlb_catcher_framing_postseason": 16,
+      "mlb_catcher_throwing": 105,
+      "mlb_catcher_throwing_postseason": 10
     },
     "2020": {
       "mlb_oaa": 1047,
@@ -63,7 +73,9 @@
       "mlb_catcher_framing": 101,
       "mlb_oaa_postseason": 194,
       "mlb_oaa_direction_postseason": 437,
-      "mlb_catcher_framing_postseason": 32
+      "mlb_catcher_framing_postseason": 32,
+      "mlb_catcher_throwing": 95,
+      "mlb_catcher_throwing_postseason": 15
     },
     "2021": {
       "mlb_oaa": 1413,
@@ -71,7 +83,9 @@
       "mlb_catcher_framing": 116,
       "mlb_oaa_postseason": 124,
       "mlb_oaa_direction_postseason": 292,
-      "mlb_catcher_framing_postseason": 16
+      "mlb_catcher_framing_postseason": 16,
+      "mlb_catcher_throwing": 107,
+      "mlb_catcher_throwing_postseason": 8
     },
     "2022": {
       "mlb_oaa": 1417,
@@ -79,7 +93,9 @@
       "mlb_catcher_framing": 120,
       "mlb_oaa_postseason": 133,
       "mlb_oaa_direction_postseason": 300,
-      "mlb_catcher_framing_postseason": 19
+      "mlb_catcher_framing_postseason": 19,
+      "mlb_catcher_throwing": 111,
+      "mlb_catcher_throwing_postseason": 11
     },
     "2023": {
       "mlb_oaa": 1327,
@@ -87,7 +103,9 @@
       "mlb_catcher_framing": 102,
       "mlb_oaa_postseason": 126,
       "mlb_oaa_direction_postseason": 297,
-      "mlb_catcher_framing_postseason": 19
+      "mlb_catcher_framing_postseason": 19,
+      "mlb_catcher_throwing": 99,
+      "mlb_catcher_throwing_postseason": 12
     },
     "2024": {
       "mlb_oaa": 1278,
@@ -95,7 +113,9 @@
       "mlb_catcher_framing": 100,
       "mlb_oaa_postseason": 135,
       "mlb_oaa_direction_postseason": 314,
-      "mlb_catcher_framing_postseason": 20
+      "mlb_catcher_framing_postseason": 20,
+      "mlb_catcher_throwing": 94,
+      "mlb_catcher_throwing_postseason": 16
     },
     "2025": {
       "mlb_oaa": 1325,
@@ -103,7 +123,9 @@
       "mlb_catcher_framing": 111,
       "mlb_oaa_postseason": 144,
       "mlb_oaa_direction_postseason": 351,
-      "mlb_catcher_framing_postseason": 16
+      "mlb_catcher_framing_postseason": 16,
+      "mlb_catcher_throwing": 101,
+      "mlb_catcher_throwing_postseason": 10
     },
     "2026": {
       "mlb_oaa": 1341,
@@ -111,18 +133,32 @@
       "mlb_catcher_framing": 111,
       "mlb_oaa_postseason": 146,
       "mlb_oaa_direction_postseason": 341,
-      "mlb_catcher_framing_postseason": 19
+      "mlb_catcher_framing_postseason": 19,
+      "mlb_catcher_throwing": 108,
+      "mlb_catcher_throwing_postseason": 17
     }
   },
   "gate_anchors": {
     "oaa_full_season_pearson_live": 0.55,
     "framing_full_season_pearson_live": 0.4,
+    "throwing_attempts_pearson_min": 0.95,
+    "throwing_attempt_total_relative_error_max": 0.1,
+    "throwing_runs_pearson_min": 0.7,
+    "throwing_runs_pearson_min_2020": 0.6,
+    "throwing_runs_year_over_year_min": 0.25,
+    "throwing_runs_full_season_sd_ratio": [
+      0.6,
+      1.25
+    ],
     "oaa_direction_partition_max_abs_diff": 1e-09
   },
   "notes": [
     "Observed full-season 2024 Pearson vs Savant: OAA 0.607 (272 fielders), framing 0.884 (58 catchers). Until 2026-12-16 this card said 0.468 for framing and called it feature-capped: that oracle file held partial 2026 data, not 2024. OAA still lacks fielder start coordinates. The framing gate above predates the correction.",
     "mlb_oaa_direction splits each fielder-position into in/back/lateral. Savant splits directional OAA against tracked fielder START coordinates, which the public feed lacks, so the position's own median landing spot stands in (documented approximation). The split re-groups the same scored balls in play rather than re-fitting, so its rows sum exactly to mlb_oaa.",
-    "Catcher throwing/blocking, baserunning and SB value are not published. Full-season 2024 Pearson vs Savant, against the true 2024 boards: throwing 0.476, blocking 0.157, baserunning 0.102, SB value 0.007. Only ~23% of SB/CS attempts are narrated in this feed.",
+    "Catcher throwing covers the lead runner's steal of second or third on a pitch with nobody on third. A caught stealing requires catcher credit. Excludes pickoffs. throwing_runs is 0.642 times caught stealings above the regular-season league expectation by attempted base.",
+    "No Savant check for 2015 or postseason. In the 2016\u20132026 regular seasons, per-catcher attempt correlations were at least 0.995 and run correlations at least 0.858. The 2023\u20132026 holdout ranged from 0.899 to 0.926 for runs. Year-over-year correlation was 0.292 over 457 pairs, versus Savant's 0.381. The full-season spread gate excludes 2020.",
+    "Those checks used the frozen validation inputs. Final StatsAPI feeds recovered two additional regular-season attempts (game 823543) and two postseason attempts (849817) for the 2026 publication.",
+    "Blocking, baserunning and SB value remain unpublished.",
     "`{stem}_postseason` tables score postseason games (game_type F/D/L/W) against the regular-season fit and pass no gate: too few qualified players for the scale and Spearman bands. The gates above apply to the regular-season tables only."
   ]
 }

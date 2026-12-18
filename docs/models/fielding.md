@@ -1,13 +1,11 @@
-# MLB fielding models — OAA and catcher framing
+# MLB fielding models — OAA, catcher framing and throwing
 
 
-Two surfaces ship on the `mlb_fielding_models` release tag: **Outs Above
-Average** over balls in play, and **catcher framing** (called-strike
-value above average at the zone edges). The builders live in sdv-py
-(`mlb_fielding_oaa`, `mlb_catcher_framing`) over Baseball Savant
-balls-in-play and pitch-location data; this repository commits
-per-season outputs under `mlb/fielding_models/` and publishes them daily
-in-season.
+The [MLB fielding release](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models)
+covers **outs above average**, **catcher framing** and **catcher throwing**.
+The daily fielding stage uses Savant pitches for all three and StatsAPI runner
+events for throwing. This repository stores the season tables under
+`mlb/fielding_models/`.
 
 The design constraint is stated up front because it prices the gates:
 the public feed lacks fielder start coordinates, so OAA here conditions
@@ -16,16 +14,38 @@ opportunity geometry — a **ceiling that is priced into the OAA gate**
 (full-season Pearson vs Savant’s OAA ≥ 0.55; observed 0.607 on 2024)
 instead of hidden. Framing has no such ceiling: it reads 0.884 against
 Savant’s 2024 board. Earlier versions of this page said 0.468, because
-that oracle file held partial 2026 data. The registry also records what
-is NOT published from this family, with its full-season 2024 Pearson:
-catcher throwing 0.476, blocking 0.157, baserunning 0.102, SB value
-0.007.
+that oracle file held partial 2026 data. Blocking, baserunning and SB value remain unpublished.
 
 Given the OAA ceiling, the evaluation that matters most is **year-over-year
 reliability** — whether the surviving metrics measure something stable
 about the fielder rather than re-rolling noise annually. That is
 computed below across every adjacent committed season pair, per position
 for OAA.
+
+## Catcher throwing
+
+Download `mlb_catcher_throwing_{season}` for the regular season or
+`mlb_catcher_throwing_postseason_{season}` for October, in CSV, RDS or
+Parquet. Each row gives the season, catcher MLBAM ID (`catcher_id`),
+qualifying `attempts`, `cs_above_expected` and `throwing_runs`.
+
+A qualifying attempt is the lead runner's steal of second or third on a pitch
+with third unoccupied. A caught stealing requires catcher credit. Pickoffs
+and trailing runners on double steals are excluded. StatsAPI supplies the
+movement and outcome. Savant supplies the catcher at that pitch. The earlier
+pitch-text method missed most attempts.
+
+Subtract the regular-season league caught-stealing rate for the attempted
+base from each outcome (1 for caught, 0 for safe). Sum by catcher and multiply
+by 0.642 runs. The same regular-season rates apply to playoff attempts.
+Positive values favor the catcher. The model makes no adjustment for runner
+speed or the pitcher's contribution.
+
+**No Savant check exists for 2015 or postseason.** In 2016–2026 regular
+seasons, correlations with Savant reached at least 0.995 for attempts and
+0.858 for runs. The four held-out seasons (2023–2026) had run correlations
+of 0.899–0.926. Year-over-year correlation was 0.292 for 457 catcher pairs,
+compared with 0.381 for Savant. Treat small samples cautiously.
 
 ## Training data
 
@@ -552,9 +572,3 @@ height="42" /> | JJ Wetherholt | 4 | 397 | 12.9 |
   and its confound with the catch surface’s depth term are documented
   above — read it as a within-direction comparison, not a calibrated
   value decomposition.
-- **Not published:** catcher throwing reads 0.476 against Savant’s 2024
-  board but ranges from 0.196 (2026) to 0.581 (2017) over 2016-2026, on a
-  median of 3 attempts per catcher-season: the pitch feed narrates ~400
-  attempts a season, MLB’s play-by-play records them all. Rebuilding it on
-  that input comes first. Blocking (0.157), baserunning (0.102) and SB
-  value (0.007) do not track Savant.

@@ -542,7 +542,7 @@ def age_join(xstats: pl.DataFrame) -> pl.DataFrame:
 
 
 def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
-    """OAA per (fielder, position) + catcher framing, off the shared cache.
+    """OAA, catcher framing and throwing, using one shared pitch cache.
 
     Mirrors the live full-season oracle's prep exactly
     (``tests/mlb/test_mlb_fielding_oracle_live.py``): balls in play are
@@ -551,11 +551,14 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
     from sportsdataverse.mlb.mlb_catcher_framing import mlb_catcher_framing
     from sportsdataverse.mlb.mlb_fielding_oaa import mlb_fielding_oaa
 
+    from .throwing import throwing_attempts, throwing_table
+
     pitches = load_season_pitches(season, cache_dir=cache_dir)
     if pitches.height == 0:
         return {"mlb_oaa": pl.DataFrame()}
 
     season_col = pl.lit(season, dtype=pl.Int64).alias("season")
+    attempts = throwing_attempts(pitches, season)
     bip = pitches.filter(pl.col("type") == "X")
     out = {}
     for season_type in ("regular", "postseason") if has_postseason(pitches) else ("regular",):
@@ -568,6 +571,9 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         # exactly to mlb_oaa -- asserted in tests/test_mlb_model_publish.py.
         out[f"mlb_oaa_direction{suffix}"] = mlb_fielding_oaa(
             bip, by_direction=True, season_type=season_type
+        ).with_columns(season_col)
+        out[f"mlb_catcher_throwing{suffix}"] = throwing_table(
+            attempts, season_type=season_type
         ).with_columns(season_col)
         out[f"mlb_catcher_framing{suffix}"] = mlb_catcher_framing(
             pitches, season_type=season_type

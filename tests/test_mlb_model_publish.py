@@ -250,6 +250,16 @@ def test_publish_uploads_only_this_runs_files_not_stale_tree_files(tmp_path, mon
     )
 
 
+def _captured_attempts(*args):
+    from sportsdataverse.mlb.mlb_stolen_base import sb_attempts_from_statsapi
+
+    fixture = Path(__file__).parent / "fixtures" / "catcher_throwing"
+    plays = json.loads((fixture / "plays.json").read_text(encoding="utf-8"))
+    pitches = pl.read_parquet(fixture / "pitches.parquet")
+    attempts = sb_attempts_from_statsapi(((int(k), v) for k, v in plays.items()), pitches)
+    return attempts.filter("catcher_throw").join(pitches.select("game_pk", "game_type").unique(), on="game_pk")
+
+
 def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=False) -> list:
     """Stub every Savant model the fielding/pitching/hitting computes call,
     recording the season_type each was asked for and tagging each frame with it
@@ -272,7 +282,17 @@ def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=
     def one(col):
         return pl.DataFrame({col: [1]})
 
+    from mlb_model_publish.throwing import throwing_table
+
+    def record_throwing(attempts, *, season_type):
+        table = throwing_table(attempts, season_type=season_type)
+        return rec("throwing", table)(season_type=season_type)
+
     stubs = {
+        "mlb_model_publish.throwing": {
+            "throwing_attempts": _captured_attempts,
+            "throwing_table": record_throwing,
+        },
         "sportsdataverse.mlb.mlb_fielding_oaa": {"mlb_fielding_oaa": rec("oaa", one("fielder_id"))},
         "sportsdataverse.mlb.mlb_catcher_framing": {
             "mlb_catcher_framing": rec("framing", one("catcher_id"))
@@ -303,7 +323,7 @@ def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=
 
 
 SAVANT_STEMS = {
-    "fielding": ["mlb_oaa", "mlb_oaa_direction", "mlb_catcher_framing"],
+    "fielding": ["mlb_oaa", "mlb_oaa_direction", "mlb_catcher_framing", "mlb_catcher_throwing"],
     "pitching": ["mlb_xera", "mlb_stuff_plus", "mlb_command_plus"],
     "hitting": ["mlb_expected_stats", "mlb_expected_hr"],
 }
@@ -528,6 +548,10 @@ def test_fielding_direction_splits_sum_to_the_published_oaa(monkeypatch):
         lambda p, season_type="regular": pl.DataFrame({"catcher_id": ["1"]}),
     )
 
+    # This test isolates the OAA partition. Test the runner feed separately on captured games.
+    from mlb_model_publish import throwing
+
+    monkeypatch.setattr(throwing, "throwing_attempts", _captured_attempts)
     out = computes.compute_fielding(2024)
 
     assert "mlb_oaa_direction" in out
