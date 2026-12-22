@@ -85,8 +85,8 @@ def test_a_season_with_no_umpires_is_refused(root):
         parse.parse_season(root, 2015, "officials")
 
 
-def test_the_nightly_publish_leaves_officials_out(monkeypatch):
-    """``--dataset all`` is what the nightly driver runs; officials go up only when named."""
+def test_the_nightly_publish_includes_officials(monkeypatch):
+    """``--dataset all`` is what the nightly driver runs."""
     seen = []
 
     def record(root, ds, season, **kw):
@@ -95,7 +95,7 @@ def test_the_nightly_publish_leaves_officials_out(monkeypatch):
 
     monkeypatch.setattr(publish, "publish_season", record)
     assert publish.main(["--dataset", "all", "--season", "2026", "--dry-run"]) == 0
-    assert seen == ["pbp", "pitches", "runners", "schedule", "statcast"]
+    assert seen == ["officials", "pbp", "pitches", "runners", "schedule", "statcast"]
     seen.clear()
     assert publish.main(["--dataset", "officials", "--season", "2026", "--dry-run"]) == 0
     assert seen == ["officials"]

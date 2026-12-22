@@ -4,7 +4,7 @@
 #   ./scripts/run_mlb_05_publish.sh --dataset pbp --season 2026 --publish
 #   ./scripts/run_mlb_05_publish.sh --dataset statcast --start 2015 --end 2026 --dry-run
 #
-# Datasets: pbp, pitches, runners, statcast, schedule (or all). Offline except gh.
+# Datasets: pbp, pitches, runners, statcast, schedule, officials (or all). Offline except gh.
 # Upload pace is env-only: SDV_MLB_PUBLISH_SLEEP / _BACKOFF / _RETRIES.
 set -uo pipefail
 OFFLINE=1 source "$(dirname "$0")/_env.sh"

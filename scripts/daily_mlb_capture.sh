@@ -70,8 +70,8 @@ sdv_commit_push "feat(mlb): season ${SEASON} daily capture" \
   "mlb/raw/${SEASON}" "mlb/statcast_raw/${SEASON}" mlb/schedule mlb/pbp logs/ \
   || STAGE_RC=1
 
-# 05 last: pbp/pitches/runners/statcast/schedule for the season -> the mlb_*
-# release tags sdv-db ingests (one season, 5 tags x parquet+csv.gz+rds).
+# 05 last: pbp/pitches/runners/statcast/schedule/officials for the season -> the mlb_*
+# release tags sdv-db ingests (one season, 6 tags x parquet+csv.gz+rds).
 bash scripts/run_mlb_05_publish.sh --dataset all --season "${SEASON}" --root . --publish \
   2>&1 | tee -a "$LOG"
 [ "${PIPESTATUS[0]}" -eq 0 ] || STAGE_RC=1
