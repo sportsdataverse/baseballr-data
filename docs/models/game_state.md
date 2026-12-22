@@ -4,15 +4,16 @@
 The game-state family publishes the three classical baseball state-value
 surfaces on the `mlb_game_state` release tag: the **RE24 matrix**
 (expected runs to the end of the inning for each of the 24 base-out
-states), a **win expectancy table** over inning / score-differential /
-base-out buckets, and per-plate-appearance **WPA** (the change in win
-expectancy attributed to each plate appearance). They are computed by
+states), a **win expectancy table** over inning / score-differential / base-out buckets, and
+per-plate-appearance **WPA** (the change in win expectancy each plate
+appearance made, one row per plate appearance). They are computed by
 sdv-py’s `mlb_run_expectancy` / `mlb_win_expectancy` over
 statsapi.mlb.com regular-season play-by-play and committed per season
 under `mlb/game_state/`.
 
-These are **empirical conditional means over observed states** — the
-“model” is the state definition and the estimator. That design choice
+The RE24 matrix and the win expectancy table are **empirical conditional
+means over observed states** — the "model" is the state definition and the
+estimator. That design choice
 buys two things: the surfaces are assumption-free (no parametric form to
 misfit), and their internal accounting is *exactly* checkable. This
 document runs those checks at render time from the committed parquet —
@@ -492,9 +493,20 @@ end at 0 or 100%). This is checked here over every committed season:
 width="420" height="300"
 alt="Distribution of per-PA WPA, latest season — heavy mass near zero, long leverage tails." />
 
-A mean identity error at (or numerically indistinguishable from) zero in
-every season is the strongest possible statement about internal
-consistency: the ledger balances game by game, not just on average. The
+The identity shows that the ledger balances game by game, not just on
+average. It does not show that each value sits on the right play: any
+difference of successive win expectancies sums to the result. The files built
+up to December 2026 passed it with every value one plate appearance late. Two
+checks in the build (`check_wpa`) cover that: one row per plate appearance, and
+no swing above half a win unless a run scored or the play made two outs.
+
+WPA does not read the win expectancy table above. A bucket of that table can
+hold a handful of plate appearances, and the difference of two such estimates
+is mostly noise. Since December 2026 the win expectancies behind WPA come from
+the distribution of runs to the end of the half-inning in each of the 24
+base-out states, played out over the innings left, for two equal teams: every
+game starts at 0.5. Against Baseball Savant's own per-play values that
+correlates at 0.998 (2021, 2024 and 2026). The
 long tails of the per-PA distribution are the leverage plays — walk-offs
 and late-inning homers — exactly the events WPA exists to weight.
 
@@ -514,6 +526,12 @@ and late-inning homers — exactly the events WPA exists to weight.
   GFM; this repo’s `.venv` via `QUARTO_PYTHON`; `uv sync --group docs`).
 
 ## Avenues for improvement & open issues
+
+- **Fixed in the build (2026-12-22):** the committed `mlb_wpa` files up to
+  this date hold each plate appearance’s value on the row after it, from
+  win expectancies read in thin buckets. They stay wrong until the
+  seasons are rebuilt; the WPA figures above are drawn from those files.
+
 
 - **Era/park variants** — league-average tables hide park and era
   structure a consumer may want; a park-adjusted variant is cheap from
