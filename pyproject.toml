@@ -7,7 +7,7 @@ dependencies = [
     # Every sdv-py extra (owner, 2026-12-03). sdv-py's dependency groups cannot reach this venv:
     # uv installs only this project's groups (`--all-groups`), never a dependency's.
     "sportsdataverse[all,mcp,models,nflpro,pdf,pff,sdvplot,soccer,sportypy,tests]>=0.0.71",
-    "polars>=1.0",
+    "polars>=2.0,<3",
     # sdv-py's NCAA browser transport needs it. sdv-py's `all` extra brings it today; pinned here
     # too so it stays in this lock if sdv-py ever moves it to another extra.
     "patchright>=1.64.3",
