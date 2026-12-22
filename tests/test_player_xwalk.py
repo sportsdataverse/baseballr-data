@@ -262,7 +262,7 @@ def test_position_tags_leave_the_name(espn: "str | None", clean: "str | None") -
 
 
 @pytest.mark.parametrize("cleaned", [True, False])
-def test_a_two_way_player_keeps_one_id_and_names_the_other(root: Path, cleaned: bool) -> None:
+def test_a_player_with_two_ids_keeps_one_id_and_names_the_other(root: Path, cleaned: bool) -> None:
     from sportsdataverse.scrape.ncaa.espn_player_xwalk import match_players
 
     ncaa, espn = _florida_state(root, cleaned=cleaned)
@@ -270,7 +270,7 @@ def test_a_two_way_player_keeps_one_id_and_names_the_other(root: Path, cleaned: 
     # without the merge the two ids tie and nobody is linked
     tied = match_players(ncaa, espn).filter(pl.col("ncaa_player_id") == "6016050")
     assert tied["espn_athlete_id"].to_list() == [None]
-    merged, people = player_xwalk.merge_two_way(ncaa, espn)
+    merged, people = player_xwalk.merge_repeat_ids(ncaa, espn)
     assert people.to_dicts() == [
         {
             "espn_team_id": FLORIDA_STATE,
@@ -288,13 +288,61 @@ def test_the_id_seen_in_more_games_is_the_one_kept(root: Path) -> None:
     more = espn.with_columns(
         pl.when(pl.col("id") == FLOWERS[1]).then(3).otherwise(1).alias("games")
     )
-    people = player_xwalk.merge_two_way(ncaa, more)[1]
+    people = player_xwalk.merge_repeat_ids(ncaa, more)[1]
     assert people["espn_athlete_id"].to_list() == [FLOWERS[1]]
 
 
 def test_two_players_of_one_name_on_the_roster_are_never_merged(root: Path) -> None:
     ncaa, espn = _florida_state(root)
     flowers = ncaa.filter(pl.col("id") == "6016050").with_columns(pl.lit("1").alias("id"))
-    merged, people = player_xwalk.merge_two_way(pl.concat([ncaa, flowers]), espn)
+    merged, people = player_xwalk.merge_repeat_ids(pl.concat([ncaa, flowers]), espn)
     assert people.height == 0
     assert merged.height == espn.height
+
+
+@pytest.mark.parametrize(
+    ("ncaa", "espn", "same"),
+    [
+        # 2025 fuzzy pairs, all at or above the shared matcher's 0.92 on the full name
+        ("Aiden Kwon", "Aiden Watson", False),
+        ("John Lawson", "Johnson", False),
+        ("Nelson Rivera Flores", "Nelson Rivera", True),
+        ("Jafet Martinez Delgado", "Jafet Martinez", True),
+        ("Packy Bradley-Cooney", "Packy Bradley", True),
+        ("Carlos Rodriguez-Velez", "Carlos Rodriguez", True),
+        ("Ty VanDyke", "Ty Van Dyke", True),
+        (None, "Ty Van Dyke", False),
+    ],
+)
+def test_a_fuzzy_pair_must_share_a_surname(ncaa: "str | None", espn: str, same: bool) -> None:
+    assert player_xwalk._same_surname(ncaa, espn) is same
+
+
+def test_only_the_weak_fuzzy_match_is_taken_back() -> None:
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import match_players
+
+    # Prairie View 2025: the roster rows are real; ESPN names athlete 17324 only "Johnson".
+    ncaa = pl.DataFrame(
+        {
+            "ncaa_team_id": ["596651"] * 2,
+            "id": ["8885082", "9301189"],
+            "name": ["John Lawson", "Brayden Johnson"],
+            "jersey": ["43", "0"],
+            "espn_team_id": ["188"] * 2,
+        }
+    )
+    espn = pl.DataFrame(
+        {
+            "espn_team_id": ["188"] * 2,
+            "id": ["17324", "1"],
+            "name": ["Johnson", "Brayden Johnson"],
+            "jersey": pl.Series([None, None], dtype=pl.Utf8),
+        }
+    )
+    before = match_players(ncaa, espn)
+    assert before["match_method"].to_list() == ["jaro_winkler", "name"]
+    after = player_xwalk.drop_weak_fuzzy(before, ncaa, espn)
+    assert after.columns == before.columns
+    assert after["espn_athlete_id"].to_list() == [None, "1"]
+    assert after["match_method"].to_list() == [None, "name"]
+    assert after["unmatched_reason"].to_list() == ["no_candidate", None]
