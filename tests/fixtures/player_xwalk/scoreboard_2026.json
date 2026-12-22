@@ -1,0 +1,49 @@
+{
+ "events": [
+  {
+   "id": "401874444",
+   "date": "2026-06-15T23:00Z",
+   "competitions": [
+    {
+     "playByPlayAvailable": true,
+     "status": {
+      "type": {
+       "name": "STATUS_FINAL",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401874443",
+   "date": "2026-06-15T18:00Z",
+   "competitions": [
+    {
+     "playByPlayAvailable": true,
+     "status": {
+      "type": {
+       "name": "STATUS_FINAL",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401847336",
+   "date": "2026-02-13T20:00Z",
+   "competitions": [
+    {
+     "playByPlayAvailable": false,
+     "status": {
+      "type": {
+       "name": "STATUS_FINAL",
+       "completed": true
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

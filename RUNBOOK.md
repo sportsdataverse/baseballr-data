@@ -25,6 +25,7 @@ ad-hoc one-session runner.
 | 05 | datasets: persisted html → `ncaa/teams/parquet/{season}_d{div}.parquet`, `ncaa/schedule_master/parquet/{season}.parquet`, `ncaa/rosters/parquet/{season}.parquet` (sdv-py `scrape.ncaa.reference` parsers) | `python/ncaa_baseball_05_datasets_build.py` | `scripts/run_05_datasets_build.sh` | **offline** (no proxy) | pure function of the tree; re-run overwrites | `./scripts/run_05_datasets_build.sh --season 2026` |
 | 06 | xwalk: NCAA↔ESPN game crosswalk → `ncaa/xwalk/espn_game_id/{season}.json`, matched on ESPN team ids via the `ncaa_baseball_crosswalk` release's `ncaa_baseball_espn_team_crosswalk.parquet` (one GitHub download per run); scoreboard sweep cached to `ncaa/xwalk/espn_scoreboard/{season}/{date}.json` | `python/ncaa_baseball_06_xwalk_build.py` | `scripts/run_06_xwalk_build.sh` | offline for NCAA; uncached days hit the ESPN scoreboard API once, then re-runs are fully offline | re-run overwrites; cache makes it offline | `./scripts/run_06_xwalk_build.sh --season 2026` |
 | 07 | season datasets: parsed payloads + reference parquet → `ncaa/{dataset}/parquet/ncaa_baseball_{dataset}_{season}.parquet` (+ `ncaa/qa/qa_pbp_finals_{season}.parquet` on `--dataset all`); `--publish` uploads parquet+csv.gz+rds to the `ncaa_baseball_*` releases; `check` audits built vs published | `python/ncaa_baseball_07_datasets_publish.py` | `scripts/run_07_datasets_publish.sh` | **offline** except `gh` | pure function of the tree; re-run overwrites; uploads idempotent (`--clobber`) | `./scripts/run_07_datasets_publish.sh build --season 2024 --publish` |
+| 08 | player xwalk: NCAA↔ESPN players → `ncaa/xwalk/espn_athlete_id/{season}.json`, the stage-05 rosters matched to the players ESPN's game summaries name, inside one ESPN team. Only matched games with play-by-play have players (2026: 1,374 games; 2020: none), so teams that never played in one stay null (`no_espn_players`) | `python/ncaa_baseball_08_player_xwalk_build.py` | `scripts/run_08_player_xwalk_build.sh` | offline for NCAA; one ESPN summary per new game, 1 a second (through ProxyBonanza only when both ESPN hosts answer 403) | each game's player list kept in `ncaa/xwalk/espn_game_athletes/{season}/`; a failed fetch leaves nothing and is asked again; 5 failures in a row ⇒ rc=1; `--no-fetch` matches what is on disk | `./scripts/run_08_player_xwalk_build.sh --season 2026` |
 | — | combined ad-hoc runner (discover + capture in one browser session) | `python/ncaa_pbp/run.py` | — | online | as above | `NCAA_PROXY_POOL=... python -m ncaa_pbp.run --year 2026 --out ./ncaa` |
 
 `scripts/_env.sh` is sourced by every launcher (not run): repo root, sdv-py
@@ -43,9 +44,10 @@ tees to `logs/<prefix>_<ts>.log` and prints `EXIT=<rc>`.
 ./scripts/run_05_datasets_build.sh   --season 2026            # offline
 ./scripts/run_06_xwalk_build.sh      --season 2026            # ESPN crosswalk
 ./scripts/run_07_datasets_publish.sh build --season 2026 --publish  # season datasets + release
+./scripts/run_08_player_xwalk_build.sh --season 2026          # ESPN players; not in the daily cron
 ```
 
-Watch any stage live: `tail -f logs/<schedules|games|rosters|datasets|xwalk|datasets_publish>_<ts>.log`
+Watch any stage live: `tail -f logs/<schedules|games|rosters|datasets|xwalk|datasets_publish|player_xwalk>_<ts>.log`
 (the path is printed at start). Completion: grep `EXIT=` in the log.
 
 ## Backfill
@@ -69,7 +71,7 @@ PYTHONPATH="/mnt/sdv_repos/sdv-py:$PWD/python" \
 ```
 
 `tests/test_stage_numbering.py` is the stage gate: the built stage set is
-exactly {01..07}, each shim delegates to its working module (`ncaa_pbp.*`, or
+exactly {01..08}, each shim delegates to its working module (`ncaa_pbp.*`, or
 `ncaa_baseball_data_build.cli` for 07), each `run_NN_*.sh` invokes its own
 shim, and this runbook lists every stage and launcher.
 
