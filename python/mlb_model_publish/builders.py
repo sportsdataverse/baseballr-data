@@ -132,12 +132,13 @@ def build_tag(
 
 _CARD_META = {
     "mlb_game_state": {
-        "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance plus a game-end row per game",
+        "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance",
         "source": "sdv-py mlb_run_expectancy / mlb_win_expectancy over statsapi.mlb.com regular-season pbp",
         "gates": {
             "re24_vs_tango_max_abs_diff": 0.05,
             "wpa_spearman_vs_statsapi_wp": 0.95,
-            "per_game_wpa_sum_identity_tol": 0.02,
+            "per_game_wpa_sum_identity_tol": 1e-9,
+            "wpa_swings_over_half_without_a_run_or_two_outs_max": 0,
         },
         "notes": [
             "Game results derive from each game's terminal result_*_score --"
@@ -147,6 +148,10 @@ _CARD_META = {
             " result after its last PA), with WE read from one table pooled over"
             " the 2015-2026 regular seasons and averaged over the season's own"
             " plate appearances, normalized so the PA-weighted mean is 1.0.",
+            "wpa is the change in home win expectancy that the plate appearance on"
+            " its own row made, in P(home win). Its win expectancies come from the"
+            " run distribution of the 24 base-out states (two equal teams, every"
+            " game starts at 0.5), not from we_table.",
             "we_table and leverage_index carry the bucket count `n` and a `thin`"
             " flag (n < 50). The threshold is measured, not chosen: pooled"
             " adjacent-season disagreement in the WE estimate is .0586 mean"

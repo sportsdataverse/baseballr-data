@@ -87,6 +87,9 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     the pull is paid once and the parquet doubles as the backfill's resume
     checkpoint. Same staleness contract as the Savant cache: delete an
     in-progress season's file to pick up new games.
+
+    ``scheduled_innings`` is each game's scheduled length from the same schedule
+    response (7 for the doubleheaders of 2020 and 2021); the pbp does not carry it.
     """
     cache = Path(cache_dir) if cache_dir else _pbp_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
@@ -99,17 +102,20 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     raw = mlb_schedule(season=season, game_type="R")
     # A suspended game is listed Final on both its start and its resume date
     # (448318 on 2016-07-23 and -24): pull it once, not once per listing.
-    pks = list(
-        dict.fromkeys(
-            int(game["gamePk"])
-            for date_entry in (raw.get("dates") or [])
-            for game in (date_entry.get("games") or [])
-            if (game.get("status") or {}).get("codedGameState") == "F"
-        )
-    )
+    innings = {
+        int(game["gamePk"]): game.get("scheduledInnings")
+        for date_entry in (raw.get("dates") or [])
+        for game in (date_entry.get("games") or [])
+        if (game.get("status") or {}).get("codedGameState") == "F"
+    }
     sleep = float(os.environ.get("SDV_MLB_STATSAPI_SLEEP", "0.2"))
-    pbp = collect_statsapi_pbp(pks, sleep=sleep)
+    pbp = collect_statsapi_pbp(list(innings), sleep=sleep)
     if pbp.height > 0:
+        length = pl.DataFrame(
+            {"game_id": [str(pk) for pk in innings], "scheduled_innings": list(innings.values())},
+            schema={"game_id": pl.Utf8, "scheduled_innings": pl.Int64},
+        )
+        pbp = pbp.join(length, on="game_id", how="left", maintain_order="left")
         pbp.write_parquet(f)
     return pbp
 
@@ -152,7 +158,7 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
     means the input or the seat broke, not noise. If a real statsapi defect ever
     trips it, allowlist that game_id here with the reason; do not loosen it to a share.
     The 8th and 9th of a 2020-2021 seven-inning doubleheader also carry the runner but are
-    not checked (the pbp has no scheduled length).
+    not checked.
     """
     if season < AUTOMATIC_RUNNER_FIRST_SEASON:
         return
@@ -178,6 +184,112 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
         raise ValueError(
             f"{season}: {empty.height} of {opens.height} extra half-innings open without the "
             f"automatic runner on 2nd, e.g. {empty.select(half).head(3).rows()}"
+        )
+
+
+#: Seasons whose doubleheaders were scheduled for seven innings. Win expectancy needs the real
+#: length there: read as nine, the last inning of 101 games in 2020 is valued as the 7th of nine.
+SEVEN_INNING_SEASONS = (2020, 2021)
+
+
+def game_results(pbp: pl.DataFrame, season: int) -> pl.DataFrame:
+    """Final score per game, plus ``scheduled_innings`` where the pull carries it.
+
+    Raises when a seven-inning season has games of unknown length: a cache file written
+    before ``load_season_pbp`` kept the column, or a schedule that stopped sending it.
+    """
+    aggs = [
+        pl.col("result_home_score").last().alias("home_score"),
+        pl.col("result_away_score").last().alias("away_score"),
+    ]
+    if "scheduled_innings" in pbp.columns:
+        aggs.append(pl.col("scheduled_innings").last())
+    results = pbp.sort("game_id", "at_bat_index").group_by("game_id", maintain_order=True).agg(aggs)
+    if season in SEVEN_INNING_SEASONS and (
+        "scheduled_innings" not in results.columns or results["scheduled_innings"].null_count()
+    ):
+        raise ValueError(
+            f"{season}: games without scheduled_innings (some were scheduled for seven); "
+            "delete the cached statsapi_pbp file and pull the season again"
+        )
+    return results
+
+
+#: How far a game's WPA may sum from its result (+0.5 home win, -0.5 home loss, 0 tie).
+WPA_SUM_TOL = 1e-9
+
+
+def check_wpa(wpa: pl.DataFrame, pbp: pl.DataFrame, states: pl.DataFrame, season: int) -> None:
+    """Refuse a WPA table that is not one correct value per plate appearance.
+
+    The files published up to December 2026 held each PA's value on the PA after it, on top of
+    win expectancies read from thin buckets. Every game still summed to its result, so the sum
+    check alone passed them. The check that fails them is on the play itself: a batting side
+    gains more than half a win only when a run scores on the PA, and loses more than half a win
+    only when the PA makes two outs or more. With the values on their own plays, 2015-2026 has
+    866 swings that large and no exception; each published season had 131 to 196 exceptions.
+    """
+    key = ["game_id", "at_bat_index"]
+    # One row per PA: the 2015-2019 assets shipped suspended games twice (NM-0371).
+    repeated = wpa.filter(wpa.select(key).is_duplicated())
+    if repeated.height:
+        raise ValueError(
+            f"{season}: mlb_wpa repeats {repeated.height} rows in games "
+            f"{sorted(repeated['game_id'].unique().to_list())}"
+        )
+    if wpa.height != states.height or wpa.join(states, on=key, how="anti").height:
+        raise ValueError(
+            f"{season}: mlb_wpa has {wpa.height} rows for {states.height} plate appearances"
+        )
+    bad = wpa.filter(pl.col("wpa").is_null() | ~pl.col("wpa").is_finite())
+    if bad.height:
+        raise ValueError(
+            f"{season}: {bad.height} mlb_wpa rows without a value, e.g. {bad.head(3).rows()}"
+        )
+
+    results = game_results(pbp, season)
+    off = (
+        wpa.group_by("game_id")
+        .agg(pl.col("wpa").sum())
+        .join(results, on="game_id", how="left")
+        .filter(
+            (pl.col("wpa") - (pl.col("home_score") - pl.col("away_score")).sign() * 0.5).abs()
+            > WPA_SUM_TOL
+        )
+    )
+    if off.height:
+        raise ValueError(
+            f"{season}: {off.height} games whose WPA does not sum to the result, "
+            f"e.g. {off.select('game_id', 'wpa').head(3).rows()}"
+        )
+
+    plays = (
+        pbp.select(
+            "game_id",
+            pl.col("about_at_bat_index").alias("at_bat_index"),
+            pl.col("count_outs").alias("outs_end"),
+            total=pl.col("result_home_score") + pl.col("result_away_score"),
+        )
+        .unique(key, keep="first", maintain_order=True)
+        .sort(key)
+        .with_columns(runs=pl.col("total") - pl.col("total").shift(1).over("game_id").fill_null(0))
+    )
+    swing = (
+        wpa.join(states.select(*key, "half", "outs_start"), on=key)
+        .join(plays, on=key)
+        .with_columns(
+            batting=pl.when(pl.col("half") == "top").then(-pl.col("wpa")).otherwise(pl.col("wpa")),
+            outs=pl.col("outs_end") - pl.col("outs_start"),
+        )
+    )
+    wrong = swing.filter(
+        ((pl.col("batting") > 0.5) & (pl.col("runs") < 1))
+        | ((pl.col("batting") < -0.5) & (pl.col("outs") < 2))
+    )
+    if wrong.height:
+        raise ValueError(
+            f"{season}: {wrong.height} plays swing more than half a win without a run scoring or two "
+            f"outs, e.g. {wrong.select(*key, 'wpa', 'runs', 'outs').head(3).rows()}"
         )
 
 
@@ -306,25 +418,15 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
     if pbp.height == 0:
         return {"mlb_re24_matrix": pl.DataFrame()}
 
-    results = (
-        pbp.sort("game_id", "at_bat_index")
-        .group_by("game_id", maintain_order=True)
-        .agg(
-            pl.col("result_home_score").last().alias("home_score"),
-            pl.col("result_away_score").last().alias("away_score"),
-        )
-    )
+    results = game_results(pbp, season)
     states = pbp_base_out_states(pbp)
     check_automatic_runner(pbp, states, season)
     we_table = build_we_table(states, results)
-    wpa = mlb_win_probability_added(mlb_win_expectancy(pbp, results))
-    # One row per PA: the 2015-2019 assets shipped suspended games twice (NM-0371).
-    repeated = wpa.filter(wpa.select("game_id", "at_bat_index").is_duplicated())
-    if repeated.height:
-        raise ValueError(
-            f"{season}: mlb_wpa repeats {repeated.height} rows in games "
-            f"{sorted(repeated['game_id'].unique().to_list())}"
-        )
+    # sdv-py ends each game with a "game over" row that carries the result and no WPA.
+    wpa = mlb_win_probability_added(mlb_win_expectancy(pbp, results)).join(
+        states.select("game_id", "at_bat_index"), on=["game_id", "at_bat_index"], how="semi"
+    )
+    check_wpa(wpa, pbp, states, season)
     matrix = mlb_run_expectancy_matrix(pbp=pbp)
 
     thin = (pl.col("n") < THIN_BUCKET_N).alias("thin")
