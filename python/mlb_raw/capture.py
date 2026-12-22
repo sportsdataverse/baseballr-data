@@ -34,7 +34,7 @@ def bundle_path(root: pathlib.Path, season: int, game_pk: int) -> pathlib.Path:
 
 
 def capture_one(root: pathlib.Path, season: int, game_pk: int, worker: int = 0) -> str:
-    """Return 'skipped' | 'captured'. Raises on a real transport failure."""
+    """Return 'skipped' | 'captured'. Raises on a transport failure or a feed that is not Final yet."""
     out = bundle_path(root, season, game_pk)
     if out.exists():
         return "skipped"
@@ -44,6 +44,13 @@ def capture_one(root: pathlib.Path, season: int, game_pk: int, worker: int = 0) 
     if plays is None:
         raise transport.TransportError(
             f"game {game_pk}: feed/live has no liveData.plays -- not a usable bundle"
+        )
+    # The schedule can say Final while feed/live still serves the pregame shell. Saving that would
+    # freeze it: the file exists, so no later run asks again. Leave it uncaptured for the next run.
+    state = ((payload.get("gameData") or {}).get("status") or {}).get("abstractGameState")
+    if state != "Final":
+        raise transport.TransportError(
+            f"game {game_pk}: feed/live says {state!r}, not Final -- left for the next run"
         )
     out.parent.mkdir(parents=True, exist_ok=True)
     # pid-unique: dedupe fixes duplicates WITHIN a run, but the daily driver

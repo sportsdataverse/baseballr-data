@@ -17,8 +17,9 @@ _RELEASE_BODY = {
     "mlb_officials": (
         "Umpires by game and position, one file per season from 1988 (parquet, csv.gz, rds): "
         "season, game_date, game_type, game_pk, official_id, official_name, official_position. "
-        "Regular season and postseason, from the MLB Stats API game feeds. Every game from 2000 "
-        "on has its crew; feeds from 1988 to 1999 often name only some of it, or nobody."
+        "Regular season and postseason, from the MLB Stats API game feeds. From 2000 on all but 37 "
+        "of 65,077 games name umpires (35 missing in 2000, 2 in 2026); feeds from 1988 to 1999 "
+        "often name only some of the crew, or nobody."
     ),
     "mlb_game_state": (
         "MLB game-state tables per season: the empirical RE24 run-expectancy "
