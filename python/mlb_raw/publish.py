@@ -37,6 +37,7 @@ TAGS = {
     "pbp": ("mlb_pbp", "mlb_pbp_{season}.parquet"),
     "pitches": ("mlb_pitches", "mlb_pitches_{season}.parquet"),
     "runners": ("mlb_runners", "mlb_runners_{season}.parquet"),
+    "officials": ("mlb_officials", "mlb_officials_{season}.parquet"),
     "statcast": ("mlb_statcast", "mlb_statcast_{season}.parquet"),
     "schedule": ("mlb_schedules", "mlb_schedule_{season}.parquet"),
 }
@@ -47,6 +48,10 @@ SOURCES = {
     "schedule": "mlb/schedule/{season}.parquet",
 }
 FLOORS = {"statcast": 2015}  # Statcast's first season
+# Published only when named with --dataset: not in "all", which the nightly driver
+# runs. Officials are built nightly but have never been released, and a first
+# release is a decision, not a side effect. Take it out once 1988-2026 is up.
+NOT_IN_ALL = ("officials",)
 REPO = "sportsdataverse/sportsdataverse-data"
 
 # Pace/retry for GitHub's secondary (upload) rate limit -- env-only.
@@ -243,7 +248,7 @@ def main(argv: "list[str] | None" = None) -> int:
     else:
         ap.error("need --season, or --start and --end")
 
-    datasets = sorted(TAGS) if a.dataset == "all" else [a.dataset]
+    datasets = [d for d in sorted(TAGS) if d not in NOT_IN_ALL] if a.dataset == "all" else [a.dataset]
     root = pathlib.Path(a.root)
     rc = 0
     for ds in datasets:

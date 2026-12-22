@@ -1,4 +1,4 @@
-"""Stage 03 -- parse: committed raw bundles -> tidy pbp + pitches parquet.
+"""Stage 03 -- parse: committed raw bundles -> tidy pbp, pitches, runners and officials parquet.
 
 OFFLINE. Reads only ``mlb/raw/{season}/``, so a parser fix reprocesses the whole
 corpus without touching the network -- which is the entire point of committing
@@ -59,6 +59,17 @@ PITCH_SCHEMA = {
     "px": _F, "pz": _F, "sz_top": _F, "sz_bot": _F,
     "launch_speed": _F, "launch_angle": _F, "total_distance": _F,
     "trajectory": _S, "hardness": _S,
+}
+OFFICIAL_SCHEMA = {
+    "season": _I, "game_date": _S, "game_type": _S, "game_pk": _I,
+    "official_id": _I, "official_name": _S, "official_position": _S,
+}
+# dataset -> (parquet stem, schema), in the order stage 03 writes them
+DATASETS = {
+    "pbp": ("mlb_pbp", PLAY_SCHEMA),
+    "pitches": ("mlb_pitches", PITCH_SCHEMA),
+    "runners": ("mlb_runners", RUNNER_SCHEMA),
+    "officials": ("mlb_officials", OFFICIAL_SCHEMA),
 }
 
 
@@ -173,11 +184,39 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
     return plays_out, pitches_out, runners_out
 
 
+def parse_officials(payload: dict) -> "list[dict]":
+    """One row per umpire: who worked the game and at which position.
+
+    From ``liveData.boxscore.officials``. MLB's record is thin before 2000: many
+    1988-1999 games list only some of the crew, or none (measured on 825 sampled
+    bundles; every sampled game from 2000 on has all four, or six in the
+    postseason). A short crew ships as it is -- never padded.
+    """
+    gd = payload.get("gameData") or {}
+    game, when = gd.get("game") or {}, gd.get("datetime") or {}
+    box = (payload.get("liveData") or {}).get("boxscore") or {}
+    return [
+        {
+            "season": _iid(game.get("season")),
+            "game_date": when.get("officialDate"),
+            "game_type": game.get("type"),
+            "game_pk": _iid(payload.get("gamePk")),
+            "official_id": _iid((o.get("official") or {}).get("id")),
+            "official_name": (o.get("official") or {}).get("fullName"),
+            "official_position": o.get("officialType"),
+        }
+        for o in box.get("officials") or []
+    ]
+
+
 CHUNK = int(os.environ.get("SDV_MLB_PARSE_CHUNK", "250"))
 
 
-def parse_season(root: pathlib.Path, season: int) -> dict:
-    """Parse a season's bundles into three parquet files.
+def parse_season(root: pathlib.Path, season: int, only: "str | None" = None) -> dict:
+    """Parse a season's bundles into one parquet file per dataset in ``DATASETS``.
+
+    ``only`` writes that one dataset and leaves the season's other files alone, so
+    adding a table to past seasons doesn't rewrite (and so re-publish) the rest.
 
     Accumulates in CHUNKS rather than holding a whole season of Python dicts.
     Measured on 2024 (2,473 bundles): the all-at-once form peaked at 2,452 MB
@@ -191,25 +230,27 @@ def parse_season(root: pathlib.Path, season: int) -> dict:
     if not files:
         raise FileNotFoundError(f"no bundles in {raw_dir} -- run stage 02 first")
 
-    frames: "dict[str, list]" = {"pbp": [], "pitches": [], "runners": []}
-    buf: "dict[str, list]" = {"pbp": [], "pitches": [], "runners": []}
-    schema = {"pbp": PLAY_SCHEMA, "pitches": PITCH_SCHEMA, "runners": RUNNER_SCHEMA}
-    counts = {"pbp": 0, "pitches": 0, "runners": 0}
+    wanted = [only] if only else list(DATASETS)
+    frames: "dict[str, list]" = {k: [] for k in wanted}
+    buf: "dict[str, list]" = {k: [] for k in wanted}
+    counts = dict.fromkeys(wanted, 0)
     bad = 0
 
     def flush() -> None:
         for k, rows in buf.items():
             if rows:
-                frames[k].append(pl.DataFrame(rows, schema=schema[k]))
+                frames[k].append(pl.DataFrame(rows, schema=DATASETS[k][1]))
                 counts[k] += len(rows)
                 rows.clear()
 
     for i, f in enumerate(files, 1):
         try:
-            a, b, c = parse_bundle(json.loads(gzip.open(f).read()))
-            buf["pbp"].extend(a)
-            buf["pitches"].extend(b)
-            buf["runners"].extend(c)
+            payload = json.loads(gzip.open(f).read())
+            rows = {"officials": parse_officials(payload)}
+            if only != "officials":
+                rows["pbp"], rows["pitches"], rows["runners"] = parse_bundle(payload)
+            for k in wanted:
+                buf[k].extend(rows[k])
         except Exception as exc:  # noqa: BLE001 - a corrupt bundle must be named, not silent
             bad += 1
             print(f"  {f.name}: {type(exc).__name__}: {str(exc)[:80]}")
@@ -217,20 +258,23 @@ def parse_season(root: pathlib.Path, season: int) -> dict:
             flush()
     flush()
 
-    if not counts["pbp"]:
-        raise ValueError(f"season {season}: parsed 0 plays from {len(files)} bundles")
+    first = wanted[0]  # pbp, or the one dataset asked for
+    if not counts[first]:
+        raise ValueError(f"season {season}: parsed 0 {first} rows from {len(files)} bundles")
 
     out = root / "mlb" / "pbp"
     out.mkdir(parents=True, exist_ok=True)
-    for k, stem in (("pbp", "mlb_pbp"), ("pitches", "mlb_pitches"), ("runners", "mlb_runners")):
+    for k in wanted:
+        stem, schema = DATASETS[k]
         # An empty list would make concat raise; a season with zero runner rows
         # must still write a schema-carrying file so the corpus stays stackable.
-        df = pl.concat(frames[k]) if frames[k] else pl.DataFrame([], schema=schema[k])
+        df = pl.concat(frames[k]) if frames[k] else pl.DataFrame([], schema=schema)
         df.write_parquet(out / f"{stem}_{season}.parquet")
 
     return {
-        "games": len(files), "plays": counts["pbp"], "pitches": counts["pitches"],
-        "runners": counts["runners"], "unparsed": bad,
+        "games": len(files),
+        **{("plays" if k == "pbp" else k): n for k, n in counts.items()},
+        "unparsed": bad,
     }
 
 
@@ -238,9 +282,10 @@ def main(argv: "list[str] | None" = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--season", type=int, required=True)
     ap.add_argument("--root", default=".")
+    ap.add_argument("--only", choices=list(DATASETS), help="write this dataset and leave the others alone")
     a = ap.parse_args(argv)
     try:
-        st = parse_season(pathlib.Path(a.root), a.season)
+        st = parse_season(pathlib.Path(a.root), a.season, a.only)
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}")
         return 2

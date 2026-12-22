@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage 03 -- MLB parse raw bundles -> pbp + pitches (OFFLINE)
+# Stage 03 -- MLB parse raw bundles -> pbp + pitches + runners + officials (OFFLINE)
 #
 #   ./scripts/run_mlb_03_parse.sh --season 2026
 

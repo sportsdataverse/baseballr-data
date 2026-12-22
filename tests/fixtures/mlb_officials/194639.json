@@ -1,0 +1,671 @@
+{
+ "gamePk": 194639,
+ "link": "/api/v1.1/game/194639/feed/live",
+ "gameData": {
+  "game": {
+   "pk": 194639,
+   "type": "R",
+   "doubleHeader": "N",
+   "id": "1988/04/15/nyamlb-ml4mlb-1",
+   "gamedayType": "B",
+   "tiebreaker": "N",
+   "gameNumber": 1,
+   "calendarEventID": "14-194639-1988-04-15",
+   "season": "1988",
+   "seasonDisplay": "1988"
+  },
+  "datetime": {
+   "dateTime": "1988-04-15T08:33:00Z",
+   "originalDate": "1988-04-15",
+   "officialDate": "1988-04-15",
+   "dayNight": "day",
+   "time": "3:33",
+   "ampm": "AM"
+  }
+ },
+ "liveData": {
+  "plays": {
+   "allPlays": [
+    {
+     "result": {
+      "type": "atBat",
+      "event": "Single",
+      "eventType": "single",
+      "description": "Rickey Henderson singles on a bunt ground ball to pitcher Mike Birkbeck.",
+      "rbi": 0,
+      "awayScore": 0,
+      "homeScore": 0,
+      "isOut": false
+     },
+     "about": {
+      "atBatIndex": 0,
+      "halfInning": "top",
+      "isTopInning": true,
+      "inning": 1,
+      "isComplete": true,
+      "isScoringPlay": false,
+      "hasReview": false,
+      "hasOut": false,
+      "captivatingIndex": 33
+     },
+     "count": {
+      "balls": 0,
+      "strikes": 0,
+      "outs": 0
+     },
+     "matchup": {
+      "batter": {
+       "id": 115749,
+       "fullName": "Rickey Henderson",
+       "link": "/api/v1/people/115749"
+      },
+      "batSide": {
+       "code": "R",
+       "description": "Right"
+      },
+      "pitcher": {
+       "id": 111009,
+       "fullName": "Mike Birkbeck",
+       "link": "/api/v1/people/111009"
+      },
+      "pitchHand": {
+       "code": "R",
+       "description": "Right"
+      },
+      "postOnFirst": {
+       "id": 115749,
+       "fullName": "Rickey Henderson",
+       "link": "/api/v1/people/115749"
+      },
+      "batterHotColdZones": [],
+      "pitcherHotColdZones": [],
+      "splits": {
+       "batter": "vs_RHP",
+       "pitcher": "vs_RHB",
+       "menOnBase": "Men_On"
+      }
+     },
+     "pitchIndex": [
+      0
+     ],
+     "actionIndex": [],
+     "runnerIndex": [
+      0
+     ],
+     "runners": [
+      {
+       "movement": {
+        "originBase": null,
+        "start": null,
+        "end": "1B",
+        "outBase": null,
+        "isOut": false,
+        "outNumber": null
+       },
+       "details": {
+        "event": "Single",
+        "eventType": "single",
+        "movementReason": null,
+        "runner": {
+         "id": 115749,
+         "fullName": "Rickey Henderson",
+         "link": "/api/v1/people/115749"
+        },
+        "responsiblePitcher": null,
+        "isScoringEvent": false,
+        "rbi": false,
+        "earned": false,
+        "teamUnearned": false,
+        "playIndex": 0
+       },
+       "credits": [
+        {
+         "player": {
+          "id": 111009,
+          "link": "/api/v1/people/111009"
+         },
+         "position": {
+          "code": "1",
+          "name": "Pitcher",
+          "type": "Pitcher",
+          "abbreviation": "P"
+         },
+         "credit": "f_fielded_ball"
+        }
+       ]
+      }
+     ],
+     "playEvents": [
+      {
+       "details": {
+        "call": {
+         "code": "D",
+         "description": "In play, no out"
+        },
+        "description": "In play, no out",
+        "code": "D",
+        "ballColor": "rgba(26, 86, 190, 1.0)",
+        "isInPlay": true,
+        "isStrike": false,
+        "isBall": false,
+        "isOut": false,
+        "hasReview": false
+       },
+       "count": {
+        "balls": 0,
+        "strikes": 0,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.121,
+        "strikeZoneBottom": 1.575,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "hitData": {
+        "trajectory": "bunt_grounder",
+        "hardness": "medium",
+        "location": "1",
+        "coordinates": {}
+       },
+       "index": 0,
+       "playId": "01946396-0016-0013-000c-f08cd117d70a",
+       "pitchNumber": 1,
+       "isPitch": true,
+       "type": "pitch"
+      }
+     ],
+     "atBatIndex": 0
+    },
+    {
+     "result": {
+      "type": "atBat",
+      "event": "Walk",
+      "eventType": "walk",
+      "description": "Willie Randolph walks.",
+      "rbi": 0,
+      "awayScore": 0,
+      "homeScore": 0,
+      "isOut": false
+     },
+     "about": {
+      "atBatIndex": 1,
+      "halfInning": "top",
+      "isTopInning": true,
+      "inning": 1,
+      "isComplete": true,
+      "isScoringPlay": false,
+      "hasReview": false,
+      "hasOut": false,
+      "captivatingIndex": 0
+     },
+     "count": {
+      "balls": 4,
+      "strikes": 2,
+      "outs": 0
+     },
+     "matchup": {
+      "batter": {
+       "id": 120927,
+       "fullName": "Willie Randolph",
+       "link": "/api/v1/people/120927"
+      },
+      "batSide": {
+       "code": "R",
+       "description": "Right"
+      },
+      "pitcher": {
+       "id": 111009,
+       "fullName": "Mike Birkbeck",
+       "link": "/api/v1/people/111009"
+      },
+      "pitchHand": {
+       "code": "R",
+       "description": "Right"
+      },
+      "postOnFirst": {
+       "id": 120927,
+       "fullName": "Willie Randolph",
+       "link": "/api/v1/people/120927"
+      },
+      "postOnSecond": {
+       "id": 115749,
+       "fullName": "Rickey Henderson",
+       "link": "/api/v1/people/115749"
+      },
+      "batterHotColdZones": [],
+      "pitcherHotColdZones": [],
+      "splits": {
+       "batter": "vs_RHP",
+       "pitcher": "vs_RHB",
+       "menOnBase": "RISP"
+      }
+     },
+     "pitchIndex": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      10,
+      11,
+      12
+     ],
+     "actionIndex": [
+      9
+     ],
+     "runnerIndex": [
+      0,
+      1
+     ],
+     "runners": [
+      {
+       "movement": {
+        "originBase": "1B",
+        "start": "1B",
+        "end": "2B",
+        "outBase": null,
+        "isOut": false,
+        "outNumber": null
+       },
+       "details": {
+        "event": "Balk",
+        "eventType": "balk",
+        "movementReason": "r_adv_play",
+        "runner": {
+         "id": 115749,
+         "fullName": "Rickey Henderson",
+         "link": "/api/v1/people/115749"
+        },
+        "responsiblePitcher": null,
+        "isScoringEvent": false,
+        "rbi": false,
+        "earned": false,
+        "teamUnearned": false,
+        "playIndex": 9
+       },
+       "credits": []
+      },
+      {
+       "movement": {
+        "originBase": null,
+        "start": null,
+        "end": "1B",
+        "outBase": null,
+        "isOut": false,
+        "outNumber": null
+       },
+       "details": {
+        "event": "Walk",
+        "eventType": "walk",
+        "movementReason": null,
+        "runner": {
+         "id": 120927,
+         "fullName": "Willie Randolph",
+         "link": "/api/v1/people/120927"
+        },
+        "responsiblePitcher": null,
+        "isScoringEvent": false,
+        "rbi": false,
+        "earned": false,
+        "teamUnearned": false,
+        "playIndex": 12
+       },
+       "credits": []
+      }
+     ],
+     "playEvents": [
+      {
+       "details": {
+        "call": {
+         "code": "B",
+         "description": "Ball"
+        },
+        "description": "Ball",
+        "code": "B",
+        "ballColor": "rgba(39, 161, 39, 1.0)",
+        "isInPlay": false,
+        "isStrike": false,
+        "isBall": true,
+        "isOut": false,
+        "hasReview": false
+       },
+       "count": {
+        "balls": 1,
+        "strikes": 0,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 0,
+       "playId": "01946396-0026-0013-000c-f08cd117d70a",
+       "pitchNumber": 1,
+       "isPitch": true,
+       "type": "pitch"
+      },
+      {
+       "details": {
+        "description": "Pickoff Attempt 1B",
+        "code": "1",
+        "isOut": false,
+        "hasReview": false,
+        "fromCatcher": false,
+        "disengagementNum": 1
+       },
+       "count": {
+        "balls": 1,
+        "strikes": 0,
+        "outs": 0
+       },
+       "index": 1,
+       "playId": "01946396-0026-0013-001c-f08cd117d70a",
+       "isPitch": false,
+       "type": "pickoff"
+      },
+      {
+       "details": {
+        "description": "Pickoff Attempt 1B",
+        "code": "1",
+        "isOut": false,
+        "hasReview": false,
+        "fromCatcher": false,
+        "disengagementNum": 2
+       },
+       "count": {
+        "balls": 1,
+        "strikes": 0,
+        "outs": 0
+       },
+       "index": 2,
+       "playId": "01946396-0026-0013-002c-f08cd117d70a",
+       "isPitch": false,
+       "type": "pickoff"
+      },
+      {
+       "details": {
+        "description": "Pickoff Attempt 1B",
+        "code": "1",
+        "isOut": false,
+        "hasReview": false,
+        "fromCatcher": false,
+        "disengagementNum": 3
+       },
+       "count": {
+        "balls": 1,
+        "strikes": 0,
+        "outs": 0
+       },
+       "index": 3,
+       "playId": "01946396-0026-0013-003c-f08cd117d70a",
+       "isPitch": false,
+       "type": "pickoff"
+      },
+      {
+       "details": {
+        "call": {
+         "code": "B",
+         "description": "Ball"
+        },
+        "description": "Ball",
+        "code": "B",
+        "ballColor": "rgba(39, 161, 39, 1.0)",
+        "isInPlay": false,
+        "isStrike": false,
+        "isBall": true,
+        "isOut": false,
+        "hasReview": false,
+        "disengagementNum": 3
+       },
+       "count": {
+        "balls": 2,
+        "strikes": 0,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 4,
+       "playId": "01946396-0026-0023-003c-f08cd117d70a",
+       "pitchNumber": 2,
+       "isPitch": true,
+       "type": "pitch"
+      },
+      {
+       "details": {
+        "call": {
+         "code": "C",
+         "description": "Called Strike"
+        },
+        "description": "Called Strike",
+        "code": "C",
+        "ballColor": "rgba(170, 21, 11, 1.0)",
+        "isInPlay": false,
+        "isStrike": true,
+        "isBall": false,
+        "isOut": false,
+        "hasReview": false,
+        "disengagementNum": 3
+       },
+       "count": {
+        "balls": 2,
+        "strikes": 1,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 5,
+       "playId": "01946396-0026-0033-003c-f08cd117d70a",
+       "pitchNumber": 3,
+       "isPitch": true,
+       "type": "pitch"
+      },
+      {
+       "details": {
+        "description": "Pickoff Attempt 1B",
+        "code": "1",
+        "isOut": false,
+        "hasReview": false,
+        "fromCatcher": false,
+        "disengagementNum": 4
+       },
+       "count": {
+        "balls": 2,
+        "strikes": 1,
+        "outs": 0
+       },
+       "index": 6,
+       "playId": "01946396-0026-0033-004c-f08cd117d70a",
+       "isPitch": false,
+       "type": "pickoff"
+      },
+      {
+       "details": {
+        "call": {
+         "code": "B",
+         "description": "Ball"
+        },
+        "description": "Ball",
+        "code": "B",
+        "ballColor": "rgba(39, 161, 39, 1.0)",
+        "isInPlay": false,
+        "isStrike": false,
+        "isBall": true,
+        "isOut": false,
+        "hasReview": false,
+        "disengagementNum": 4
+       },
+       "count": {
+        "balls": 3,
+        "strikes": 1,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 7,
+       "playId": "01946396-0026-0043-004c-f08cd117d70a",
+       "pitchNumber": 4,
+       "isPitch": true,
+       "type": "pitch"
+      },
+      {
+       "details": {
+        "code": "N",
+        "isOut": false,
+        "hasReview": false,
+        "disengagementNum": 4
+       },
+       "count": {
+        "balls": 3,
+        "strikes": 1,
+        "outs": 0
+       },
+       "index": 8,
+       "isPitch": false,
+       "type": "no_pitch"
+      },
+      {
+       "details": {
+        "description": "With Willie Randolph batting, Rickey Henderson advances to 2nd on a balk.",
+        "event": "Balk",
+        "eventType": "balk",
+        "awayScore": 0,
+        "homeScore": 0,
+        "isScoringPlay": false,
+        "isOut": false,
+        "hasReview": false
+       },
+       "count": {
+        "balls": 3,
+        "strikes": 1,
+        "outs": 0
+       },
+       "index": 9,
+       "isPitch": false,
+       "isBaseRunningPlay": true,
+       "type": "action",
+       "player": {
+        "id": 111009,
+        "link": "/api/v1/people/111009"
+       }
+      },
+      {
+       "details": {
+        "call": {
+         "code": "C",
+         "description": "Called Strike"
+        },
+        "description": "Called Strike",
+        "code": "C",
+        "ballColor": "rgba(170, 21, 11, 1.0)",
+        "isInPlay": false,
+        "isStrike": true,
+        "isBall": false,
+        "isOut": false,
+        "hasReview": false
+       },
+       "count": {
+        "balls": 3,
+        "strikes": 2,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 10,
+       "playId": "01946396-0026-0053-004c-f08cd117d70a",
+       "pitchNumber": 5,
+       "isPitch": true,
+       "type": "pitch"
+      },
+      {
+       "details": {
+        "description": "Pickoff Attempt 2B",
+        "code": "2",
+        "isOut": false,
+        "hasReview": false,
+        "fromCatcher": false,
+        "disengagementNum": 1
+       },
+       "count": {
+        "balls": 3,
+        "strikes": 2,
+        "outs": 0
+       },
+       "index": 11,
+       "playId": "01946396-0026-0053-005c-f08cd117d70a",
+       "isPitch": false,
+       "type": "pickoff"
+      },
+      {
+       "details": {
+        "call": {
+         "code": "B",
+         "description": "Ball"
+        },
+        "description": "Ball",
+        "code": "B",
+        "ballColor": "rgba(39, 161, 39, 1.0)",
+        "isInPlay": false,
+        "isStrike": false,
+        "isBall": true,
+        "isOut": false,
+        "hasReview": false
+       },
+       "count": {
+        "balls": 4,
+        "strikes": 2,
+        "outs": 0
+       },
+       "pitchData": {
+        "strikeZoneTop": 3.165,
+        "strikeZoneBottom": 1.598,
+        "coordinates": {},
+        "breaks": {}
+       },
+       "index": 12,
+       "playId": "01946396-0026-0063-005c-f08cd117d70a",
+       "pitchNumber": 6,
+       "isPitch": true,
+       "type": "pitch"
+      }
+     ],
+     "atBatIndex": 1
+    }
+   ]
+  },
+  "boxscore": {
+   "officials": [
+    {
+     "official": {
+      "id": 427326,
+      "fullName": "Tim McClelland",
+      "link": "/api/v1/people/427326"
+     },
+     "officialType": "Third Base"
+    }
+   ]
+  }
+ }
+}
