@@ -251,3 +251,42 @@ def test_write_and_load_roundtrip(root: Path) -> None:
     index = xwalk.load_espn_game_index(root, SEASON)
     assert index["C1"] == "E1"
     assert "C7" not in index  # unmatched not in the id index
+
+
+def test_the_score_decides_when_espn_swaps_home_and_away(tmp_path: Path) -> None:
+    """2019-06-03, contests 1733752 (10-3) and 1733753 (3-12): ESPN's 391541293 and 391541094 have the
+    other team at home, so the teams in order name the wrong game of the doubleheader."""
+    _write_master(
+        tmp_path,
+        [
+            _row("1733752", "06/03/2026(1)", "101", "102", "T102", 10, 3),
+            _row("1733753", "06/03/2026(2)", "102", "101", "T101", 3, 12),
+        ],
+    )
+    _empty_cache(tmp_path)
+    _put(
+        tmp_path,
+        "20260603",
+        _event("391541293", "2026-06-03", "2", 3, "1", 10),
+        _event("391541094", "2026-06-03", "1", 12, "2", 3),
+    )
+    got = _build(tmp_path)
+    assert {c: g for c, (g, _) in got.items()} == {"1733752": "391541293", "1733753": "391541094"}
+
+
+def test_two_games_of_a_series_with_one_score_keep_their_own_ids(tmp_path: Path) -> None:
+    """2019-03-01 and 02, contests 1650002, 1650373 and 1650736: two 5-0 games a day apart. The second
+    one, with a 9-5 game beside it, used to reach the one-day window, claim the first and void both."""
+    _write_master(
+        tmp_path,
+        [
+            _row("1650002", "03/01/2026", "101", "102", "T102", 5, 0),
+            _row("1650373", "03/02/2026", "101", "102", "T102", 9, 5),
+            _row("1650736", "03/02/2026", "101", "102", "T102", 5, 0),
+        ],
+    )
+    _empty_cache(tmp_path)
+    _put(tmp_path, "20260301", _event("390601055", "2026-03-01", "1", 5, "2", 0))
+    _put(tmp_path, "20260302", _event("390612055", "2026-03-02", "1", 5, "2", 0))
+    got = _build(tmp_path)
+    assert (got["1650002"][0], got["1650736"][0]) == ("390601055", "390612055")

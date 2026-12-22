@@ -2,9 +2,11 @@
 
 Writes ``ncaa/xwalk/espn_athlete_id/{season}.json`` -- one row per NCAA roster entry:
 ``{ncaa_team_id, ncaa_player_id, espn_team_id, espn_athlete_id, match_method, unmatched_reason}``,
-the shape the hoops and football ``-raw`` repos write. The matching itself is sdv-py's
-``scrape.ncaa.espn_player_xwalk.match_players``: players are compared only inside one ESPN team, a
-key must be unique on both sides, and a tie stays NULL.
+the shape the hoops and football ``-raw`` repos write, plus ``espn_other_athlete_ids``: the other ESPN ids
+of a player who has more than one (:func:`merge_repeat_ids`), null for everyone else. The matching itself
+is sdv-py's ``scrape.ncaa.espn_player_xwalk.match_players``: players are compared only inside one ESPN
+team, a key must be unique on both sides, and a tie stays NULL. Without jerseys the fuzzy tier has only the
+name to go on, so its pairs must also agree on the surname (:func:`drop_weak_fuzzy`).
 
 * NCAA side -- ``ncaa/rosters/parquet/{season}.parquet`` (stage 05), its season team ids mapped to
   ESPN through the published team crosswalk, as stage 06 does.
@@ -41,6 +43,8 @@ from ncaa_pbp.schedules import REPO_ROOT
 
 #: Seconds between two ESPN requests.
 REQUEST_SPACING = 1.0
+#: Jaro-Winkler floor between the surnames of a fuzzy pair (:func:`drop_weak_fuzzy`).
+SURNAME_FLOOR = 0.85
 #: Stop after this many failed fetches with no success between them.
 MAX_FAILURES_IN_A_ROW = 5
 
@@ -92,8 +96,12 @@ def candidate_games(root: "str | Path", season: int) -> "List[str]":
 
 
 def _clean_name(name: "Optional[str]") -> "Optional[str]":
-    """ESPN writes some players with their position in the name: ``"Xander - P Mercurius"``."""
-    return re.sub(r"\s+-\s+[A-Z0-9]{1,3}\s+", " ", name).strip() if name else None
+    """ESPN writes some players with their position in the name: ``"Xander - P Mercurius"`` and, in older
+    seasons, ``"J.C. (P) Flowers"``."""
+    if not name:
+        return None
+    name = re.sub(r"\s+-\s+[A-Z0-9]{1,3}\s+", " ", name)
+    return " ".join(re.sub(r"\([A-Z0-9]{1,3}\)", " ", name).split())
 
 
 def game_athletes(payload: dict) -> "List[dict]":
@@ -195,7 +203,7 @@ def harvest(
 
 
 def espn_side(root: "str | Path", season: int) -> pl.DataFrame:
-    """One row per ESPN team and athlete: ``espn_team_id``, ``id``, ``name``, ``jersey``."""
+    """One row per ESPN team and athlete: ``espn_team_id``, ``id``, ``name``, ``jersey``, ``games``."""
     from sportsdataverse.scrape.ncaa.espn_player_xwalk import _collapse_espn
 
     rows = [
@@ -203,7 +211,7 @@ def espn_side(root: "str | Path", season: int) -> pl.DataFrame:
             "espn_game_id": path.stem,
             "espn_team_id": a["team_id"],
             "id": a["athlete_id"],
-            "name": a["name"],
+            "name": _clean_name(a["name"]),
             "jersey": a["jersey"],
         }
         for path in sorted(athletes_dir(root, season).glob("*.json"))
@@ -211,7 +219,102 @@ def espn_side(root: "str | Path", season: int) -> pl.DataFrame:
     ]
     frame = pl.DataFrame(rows, schema=_ATHLETE_SCHEMA)
     real = pl.col("jersey").drop_nulls().n_unique().over("espn_game_id", "espn_team_id") > 1
-    return _collapse_espn(frame.with_columns(pl.when(real).then("jersey")).drop("espn_game_id"))
+    side = _collapse_espn(frame.with_columns(pl.when(real).then("jersey")).drop("espn_game_id"))
+    games = frame.group_by("espn_team_id", "id").agg(pl.len().alias("games"))
+    return side.join(games, on=["espn_team_id", "id"], how="left").sort("espn_team_id", "id")
+
+
+def merge_repeat_ids(ncaa: pl.DataFrame, espn: pl.DataFrame) -> "tuple[pl.DataFrame, pl.DataFrame]":
+    """Fold the other ESPN ids of a player into one.
+
+    About one player in twelve has more than one ESPN id in a season (2,305 across 2019 and 2021 to 2026):
+    mostly a new record from some date on, sometimes one id as a hitter and one as a pitcher (J.C. Flowers,
+    Florida State 2019: 18671 and 26434). In all 19 pairs checked where both ids played in one game, they
+    shared a position and lineup slot (or a pitching line), or one batted and the other pitched. Two
+    athletes of one team with the same name are one person when the NCAA roster has that name exactly once;
+    with two on the roster they stay apart, and the matcher leaves them NULL.
+
+    Returns:
+        ``espn`` with one id per person (the one in most games, then the lowest), and
+        ``espn_team_id`` / ``espn_athlete_id`` / ``espn_other_athlete_ids`` for the folded ones.
+    """
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import _keyed
+
+    key = ["espn_team_id", "nk"]
+    once = (
+        _keyed(ncaa).drop_nulls("espn_team_id").group_by(key).len().filter(pl.col("len") == 1)
+    ).select(key)
+    people = (
+        _keyed(espn)
+        .filter(pl.col("nk") != "")
+        .join(once, on=key, how="semi")
+        .sort(pl.col("games"), pl.col("id").cast(pl.Int64), descending=[True, False])
+        .group_by(key, maintain_order=True)
+        .agg(pl.col("id"))
+        .filter(pl.col("id").list.len() > 1)
+        .select(
+            "espn_team_id",
+            pl.col("id").list.first().alias("espn_athlete_id"),
+            pl.col("id").list.slice(1).alias("espn_other_athlete_ids"),
+        )
+    )
+    extra = people.select(
+        "espn_team_id",
+        pl.col("espn_other_athlete_ids").alias("id"),
+    ).explode("id", empty_as_null=False)
+    return espn.join(extra, on=["espn_team_id", "id"], how="anti"), people
+
+
+def _same_surname(a: "Optional[str]", b: "Optional[str]") -> bool:
+    """Two names of at least two words whose last word, or everything after the first, is alike."""
+    from sportsdataverse._common_crosswalk_basketball import jaro_winkler
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import _person
+
+    x, y = _person(a).split(), _person(b).split()
+    if len(x) < 2 or len(y) < 2:
+        return False
+    # The second form covers "VanDyke" / "Van Dyke" and "Rivera Flores" / "Rivera".
+    pairs = ((x[-1], y[-1]), ("".join(x[1:]), "".join(y[1:])))
+    return any(jaro_winkler(*pair) >= SURNAME_FLOOR for pair in pairs)
+
+
+def drop_weak_fuzzy(frame: pl.DataFrame, ncaa: pl.DataFrame, espn: pl.DataFrame) -> pl.DataFrame:
+    """Take back the ``jaro_winkler`` matches whose surnames differ.
+
+    Jaro-Winkler rewards a shared start, so a shared first name alone clears the floor: in 2025 it paired
+    Aiden Kwon with ESPN's Aiden Watson (0.93) and John Lawson with an athlete named only "Johnson" (0.927).
+    """
+    names = frame.join(
+        ncaa.select(
+            "ncaa_team_id", pl.col("id").alias("ncaa_player_id"), pl.col("name").alias("a")
+        ),
+        on=["ncaa_team_id", "ncaa_player_id"],
+        how="left",
+        validate="1:1",
+        maintain_order="left",
+    ).join(
+        espn.select(
+            "espn_team_id", pl.col("id").alias("espn_athlete_id"), pl.col("name").alias("b")
+        ),
+        on=["espn_team_id", "espn_athlete_id"],
+        how="left",
+        maintain_order="left",
+    )
+    weak = pl.Series(
+        [
+            method == "jaro_winkler" and not _same_surname(a, b)
+            for method, a, b in names.select("match_method", "a", "b").iter_rows()
+        ],
+        dtype=pl.Boolean,
+    )
+    return frame.with_columns(
+        pl.when(weak).then(None).otherwise("espn_athlete_id").alias("espn_athlete_id"),
+        pl.when(weak).then(None).otherwise("match_method").alias("match_method"),
+        pl.when(weak)
+        .then(pl.lit("no_candidate"))
+        .otherwise("unmatched_reason")
+        .alias("unmatched_reason"),
+    )
 
 
 def ncaa_side(root: "str | Path", season: int, teams: pl.DataFrame) -> pl.DataFrame:
@@ -244,7 +347,11 @@ def build_season_xwalk(
     teams = xwalk.team_map(
         team_xwalk if team_xwalk is not None else xwalk.fetch_team_xwalk(), season
     )
-    return match_players(ncaa_side(root, season, teams), espn_side(root, season))
+    ncaa = ncaa_side(root, season, teams)
+    espn, repeats = merge_repeat_ids(ncaa, espn_side(root, season))
+    return drop_weak_fuzzy(match_players(ncaa, espn), ncaa, espn).join(
+        repeats, on=["espn_team_id", "espn_athlete_id"], how="left", maintain_order="left"
+    )
 
 
 def summary_line(frame: pl.DataFrame, espn_players: int) -> str:
@@ -253,7 +360,8 @@ def summary_line(frame: pl.DataFrame, espn_players: int) -> str:
 
     s = summarize(frame)
     covered = s["players"] - s["no_espn_team"] - s["no_espn_players"]
-    linked = frame.get_column("espn_athlete_id").drop_nulls().n_unique()
+    other = frame.get_column("espn_other_athlete_ids").drop_nulls().explode(empty_as_null=False)
+    linked = pl.concat([frame.get_column("espn_athlete_id").drop_nulls(), other]).n_unique()
 
     def pct(n: int, of: int) -> str:
         return f"{n}/{of} ({100 * n / of:.1f}%)" if of else f"{n}/0"

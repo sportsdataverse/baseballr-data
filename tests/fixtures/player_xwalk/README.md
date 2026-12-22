@@ -6,5 +6,7 @@ Real captures for `tests/test_player_xwalk.py`, cut to the fields the stage read
 | `scoreboard_2026.json` | Three events of this repo's `ncaa/xwalk/espn_scoreboard/2026/`: two with play-by-play (2026-06-15), one without |
 | `rosters_2026.parquet` | `ncaa/rosters/parquet/2026.parquet`: Georgia, Oklahoma and one team with no ESPN id |
 | `team_xwalk_2026.parquet` | The two teams' rows of the published `ncaa_baseball_espn_team_crosswalk.parquet` |
+| `summary_391661058.json` | The same cut of event 391661058, Florida State only (2019-06-15): 13 athletes, with J.C. Flowers under two ESPN ids, `J.C. (H) Flowers` and `J.C. (P) Flowers` |
+| `rosters_2019.parquet` | `ncaa/rosters/parquet/2019.parquet`: Florida State |
 
 Cut 2026-12-22.
