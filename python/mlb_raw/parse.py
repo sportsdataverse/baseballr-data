@@ -188,10 +188,9 @@ def parse_officials(payload: dict) -> "list[dict]":
     """One row per umpire: who worked the game and at which position.
 
     From ``liveData.boxscore.officials``. MLB's record is thin before 2000: many
-    1988-1999 games list only some of the crew, or none. From 2000 on 37 of
-    65,077 finished games list nobody (35 in 2000, whose feeds are empty, and two
-    2026 feeds saved before the game) and 66 list one to three. A short crew
-    ships as it is -- never padded.
+    1988-1999 games list only some of the crew, or none. From 2000 on 35 of
+    65,077 finished games list nobody (all in 2000, whose feeds are empty) and 66
+    list one to three. A short crew ships as it is -- never padded.
     """
     gd = payload.get("gameData") or {}
     game, when = gd.get("game") or {}, gd.get("datetime") or {}
