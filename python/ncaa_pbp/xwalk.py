@@ -17,6 +17,10 @@ score alone. Both sides carry them:
   cached to ``ncaa/xwalk/espn_scoreboard/{season}/{YYYYMMDD}.json`` so re-runs
   never re-hit ESPN.
 
+A game with the same two teams, date and score is taken first and keeps its ESPN id: in a doubleheader, or
+when ESPN swaps home and away at a neutral site, the teams and date alone can name the other game. It is
+labelled with the first tier below that finds it by itself.
+
 Tiers, tried in order and recorded in ``match_method``:
 
 1. ``exact``                -- ``(game_date, home_espn_id, away_espn_id)``.
@@ -306,6 +310,31 @@ def _apply_tier(pending: pl.DataFrame, lookup: pl.DataFrame, keys: "List[str]", 
     return matched, still
 
 
+def _relabel(
+    hit: pl.DataFrame,
+    ncaa: pl.DataFrame,
+    espn: pl.DataFrame,
+    triple: "List[str]",
+    pair: "List[str]",
+) -> pl.DataFrame:
+    """Name the fewest facts that find a score-confirmed game: ``exact``, ``unordered_pair``, or the score."""
+    out = hit.select("contest_id", "espn_game_id", *dict.fromkeys([*triple, *pair]), "match_method")
+    for method, keys in (("unordered_pair", pair), ("exact", triple)):
+        alone = _unambiguous(espn, keys).rename({"espn_game_id": "_alone"})
+        one = ncaa.drop_nulls(keys).group_by(keys).len().filter(pl.col("len") == 1).select(keys)
+        out = (
+            out.join(alone.join(one, on=keys, how="semi"), on=keys, how="left")
+            .with_columns(
+                pl.when(pl.col("_alone") == pl.col("espn_game_id"))
+                .then(pl.lit(method))
+                .otherwise("match_method")
+                .alias("match_method")
+            )
+            .drop("_alone")
+        )
+    return out.select("contest_id", "espn_game_id", "match_method")
+
+
 def _with_pairs(frame: pl.DataFrame) -> pl.DataFrame:
     """Unordered team pair + score pair (+ the single known team id) for tiers 3-5."""
     h, a = pl.col("home_espn_id"), pl.col("away_espn_id")
@@ -356,11 +385,16 @@ def build_season_xwalk(
         )
         triple = ["game_date", "home_espn_id", "away_espn_id"]
         pair = ["game_date", "id_lo", "id_hi"]
+        scored = [*pair, "score_lo", "score_hi"]
+        hit, rest = _apply_tier(pending, _unambiguous(espn, scored), scored, "unordered_pair_score")
+        matched.append(_relabel(hit, _with_pairs(ncaa), espn, triple, pair))
+        pending = rest.select(cols)
+        taken = pl.col("espn_game_id").is_in(hit.get_column("espn_game_id").to_list())
+        espn, windowed, by_team = (f.filter(~taken) for f in (espn, windowed, by_team))
         tiers = [
             ("exact", triple, espn),
             ("date_window", [*triple, "home_score", "away_score"], windowed),
             ("unordered_pair", pair, espn),
-            ("unordered_pair_score", [*pair, "score_lo", "score_hi"], espn),
             ("single_team", ["game_date", "one_id", "score_lo", "score_hi"], by_team),
         ]
         for method, keys, source in tiers:
