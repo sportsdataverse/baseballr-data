@@ -103,9 +103,9 @@ uneven *within* a season and needs a completeness audit before publishing.
 |---|---|---|
 | 01 schedules | `run_mlb_01_schedules.sh --season 2026` | **ONE call per season** (181 dates, ~2,450 games, ~1 s). Also the daily delta discovery. |
 | 02 capture | `run_mlb_02_games.sh --season 2026` | `feed/live` -> `mlb/raw/{season}/{game_pk}.json.gz`, file-exists resumable, atomic writes |
-| 03 parse | `run_mlb_03_parse.sh --season 2026` | OFFLINE -> `mlb/pbp/mlb_pbp_{season}.parquet` + `mlb_pitches_{season}.parquet` |
+| 03 parse | `run_mlb_03_parse.sh --season 2026` | OFFLINE -> `mlb/pbp/mlb_{pbp,pitches,runners,officials}_{season}.parquet`. `--only officials` writes that one table and leaves the others alone |
 | 04 statcast | `run_mlb_04_statcast.sh --season 2026` | Savant (no proxy) -> `mlb/statcast_raw/{season}/{season}-MM.parquet`, 2015+, month-resumable |
-| 05 publish | `run_mlb_05_publish.sh --dataset <pbp\|pitches\|runners\|statcast\|schedule> --season 2026 --publish` | parquet + csv.gz + rds per season to `mlb_pbp` / `mlb_pitches` / `mlb_runners` / `mlb_statcast` / `mlb_schedules`; sides built in a tempdir, never kept |
+| 05 publish | `run_mlb_05_publish.sh --dataset <pbp\|pitches\|runners\|statcast\|schedule\|officials> --season 2026 --publish` | parquet + csv.gz + rds per season to `mlb_pbp` / `mlb_pitches` / `mlb_runners` / `mlb_statcast` / `mlb_schedules` / `mlb_officials`; `officials` publishes only when named, never under `all` (not yet released); sides built in a tempdir, never kept |
 | 06 statcast compile | `run_mlb_06_statcast_compile.sh --season 2026` | OFFLINE monthly raws -> `mlb/statcast/mlb_statcast_{season}.parquet` (+ int `season`, pinned dtypes). **Gitignored** staging: a full season is 86-107 MiB, at/over GitHub's 100 MiB blob limit |
 | 07 savant leaderboards | `run_mlb_07_savant_leaderboards.sh` (capture), `... gate`, `... publish --dry-run\|--publish` | Savant (no proxy), 36 boards via sdv-py `mlb_statcast_leaderboard_<board>` -> `mlb/savant_leaderboards/<board>/mlb_savant_<board>_{season}.parquet` (committed; variants stacked with a `variant` column), each board from its own first season; board-season resumable; pace `SDV_MLB_SAVANT_LB_SLEEP`; tags `mlb_savant_<board>` |
 
