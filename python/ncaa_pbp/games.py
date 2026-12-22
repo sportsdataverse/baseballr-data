@@ -31,6 +31,11 @@ def raw_dir(root: "str | Path", season: int) -> Path:
     return Path(root) / "ncaa" / "raw" / str(season)
 
 
+def season_settled(season: int, today: "Optional[date]" = None) -> bool:
+    """Whether *season*'s play-by-play is final: it can post days late, but not a month after the June finals."""
+    return (today or date.today()) >= date(season, 8, 1)
+
+
 def contest_ids_from_master(
     root: "str | Path",
     season: int,
@@ -123,10 +128,12 @@ def main(argv: "list[str] | None" = None) -> int:
     fetch = browser_fetch_fn(proxy_pool=pool)  # one held session
 
     try:
-        # a past season's pbp is final; the current season's can still post (capture_contest)
-        settled = args.season < date.today().year
         stats = capture_season(
-            contests, fetch, raw_dir(root, args.season), max_contests=args.max, pbp_settled=settled
+            contests,
+            fetch,
+            raw_dir(root, args.season),
+            max_contests=args.max,
+            pbp_settled=season_settled(args.season),
         )
     except RuntimeError as exc:  # breaker tripped -- ban hard-stop
         print(f"[games] HARD STOP: {exc}", file=sys.stderr)

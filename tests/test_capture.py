@@ -127,6 +127,16 @@ def test_page_for_another_contest_is_not_a_game_without_plays(tmp_path: Path) ->
     assert capture_contest(_fetch(html), "9", tmp_path, pbp_settled=True) == "failed"
 
 
+@pytest.mark.parametrize("tables", [0, 3])  # cut above the innings, or after a few of them
+def test_page_cut_off_on_the_way_is_not_captured(tmp_path: Path, tables: int) -> None:
+    whole = _real_pbp()
+    parts = whole.split('<table class="table"')
+    assert len(parts) > 5
+    cut = '<table class="table"'.join(parts[: tables + 1])
+    assert len(cut) > 15_000 and "/contests/6357953/box_score" in cut  # only the footer is missing
+    assert capture_contest(_fetch(cut), "6357953", tmp_path, pbp_settled=True) == "failed"
+
+
 def test_capture_counts_fetch_failure_as_failed(tmp_path: Path) -> None:
     def boom(path: str) -> str:
         raise RuntimeError("transport down")

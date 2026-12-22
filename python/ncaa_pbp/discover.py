@@ -69,9 +69,16 @@ def browser_fetch_fn(proxy_pool: "Optional[List[str]]" = None) -> FetchFn:
     session. Pass a US-residential ``proxy_pool``; hold the session (no per-call
     relaunch) to avoid the patchright relaunch-storm crash."""
     from sportsdataverse.mbb.mbb_ncaa_fetch import NcaaFetcher
+    from sportsdataverse.scrape.ncaa.capture import _drop_cached
 
     fetcher = NcaaFetcher.with_browser(proxy_pool=proxy_pool)
-    return lambda path: fetcher.fetch_html(path, force=True)
+
+    def fetch(path: str) -> str:
+        html = fetcher.fetch_html(path, force=True)
+        _drop_cached(fetcher, path)  # never read back (force=True): it only fills the disk
+        return html
+
+    return fetch
 
 
 def discover_season(

@@ -62,18 +62,26 @@ def is_captured(contest_id: "str | int", out_dir: "str | Path") -> bool:
     return bundle is not None and not _missing_tabs(bundle)
 
 
+def _is_whole(html: "Optional[str]") -> bool:
+    # a full-size page whose footer follows its last table. A page cut off on the way would
+    # otherwise be stored short of innings, or as a game without plays, for good.
+    return (
+        bool(html)
+        and len(html) >= _MIN_PBP_BYTES
+        and html.rfind("Terms and Conditions") > html.rfind("</table>")
+    )
+
+
 def _looks_real(html: "Optional[str]") -> bool:
     # a real pbp page renders innings as <table class="table">; a challenge stub /
     # ban page is tiny and table-less.
-    return bool(html) and len(html) >= _MIN_PBP_BYTES and 'class="table"' in html.lower()
+    return _is_whole(html) and 'class="table"' in html.lower()
 
 
 def _is_game_page(html: "Optional[str]", contest_id: "str | int") -> bool:
     # this contest's full page shell (it links its own box score) -- a real game with no
     # pbp on stats.ncaa.org renders it with no inning tables. Retrying never adds them.
-    return (
-        bool(html) and len(html) >= _MIN_PBP_BYTES and f"/contests/{contest_id}/box_score" in html
-    )
+    return _is_whole(html) and f"/contests/{contest_id}/box_score" in html
 
 
 def capture_contest(

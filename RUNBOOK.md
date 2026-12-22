@@ -87,6 +87,12 @@ thrown away); stage 07 filters to `builders.RELEASE_DIVISIONS` when building,
 so a partially-captured division never ships as if it were complete. Widen a
 build with `--all-divisions`.
 
+**2026 D-II/III games are being captured** (owner, 2026-12-21) with `--division 2` and `--division 3`, into the
+same `ncaa/raw/2026/`. That is capture only: no parse or publish of them has been approved. Stage 03 has no
+division filter, so a later `--season 2026` parse would include them (stage 07 still releases D-I only). Before any 2023
+D-II/III capture is parsed, note that 2023 legacy payloads are keyed by contest id, so a D-II/III capture payload
+that has plays replaces the legacy one and stage 07 then drops it: the released 2023 data would lose that game.
+
 **Schedule discovery stays D-I..D-III** — the R-era `ncaa_baseball_schedules`
 releases ship all three divisions, so a D-I-only master would regress a
 published dataset, and team pages are ~3% of a season's fetch cost. The

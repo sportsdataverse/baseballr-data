@@ -7,6 +7,7 @@ builds from persisted html). Stage 06 lives in test_xwalk.py. No network.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -226,6 +227,36 @@ def test_count_missing_counts_master_contests_without_a_bundle(
     argv = ["--season", "2026", "--root", str(tmp_path), "--count-missing"]
     assert games.main(argv) == 0
     assert capsys.readouterr().out == f"{len(ids) - 1}\n"  # stdout is ONLY the count
+
+
+@pytest.mark.parametrize(
+    ("today", "settled"),
+    [
+        (date(2026, 6, 25), False),  # the College World Series just ended: pbp can still post
+        (date(2026, 7, 31), False),
+        (date(2026, 8, 1), True),
+        (date(2026, 12, 22), True),  # same calendar year, season long over
+        (date(2025, 12, 22), False),
+    ],
+)
+def test_season_settled_from_august(today: date, settled: bool) -> None:
+    assert games.season_settled(2026, today) is settled
+
+
+def test_games_stage_keeps_a_finished_seasons_game_without_plays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In December 2026 every 2026 game without plays failed again on each run."""
+    _master(tmp_path, 2026, ["294867"])
+    page = (FIXTURES / "mba_pbp_no_plays_294867.html").read_text(encoding="utf-8")
+    monkeypatch.setattr(games, "browser_fetch_fn", lambda proxy_pool: lambda path: page)
+    monkeypatch.setenv("NCAA_PROXY_POOL", "http://p:1")
+    argv = ["--season", "2026", "--root", str(tmp_path)]
+    for settled in (False, True):
+        monkeypatch.setattr(games, "season_settled", lambda season, s=settled: s)
+        assert games.main(argv) == 0
+        stored = games.raw_dir(tmp_path, 2026) / "294867.json.gz"
+        assert stored.is_file() is settled
 
 
 def test_rosters_scrape_resumable(tmp_path: Path) -> None:
