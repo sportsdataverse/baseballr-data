@@ -257,7 +257,9 @@ def _captured_attempts(*args):
     plays = json.loads((fixture / "plays.json").read_text(encoding="utf-8"))
     pitches = pl.read_parquet(fixture / "pitches.parquet")
     attempts = sb_attempts_from_statsapi(((int(k), v) for k, v in plays.items()), pitches)
-    return attempts.filter("catcher_throw").join(pitches.select("game_pk", "game_type").unique(), on="game_pk")
+    return attempts.filter("catcher_throw").join(
+        pitches.select("game_pk", "game_type").unique(), on="game_pk"
+    )
 
 
 def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=False) -> list:
@@ -350,7 +352,9 @@ def test_savant_tags_add_postseason_stems_when_the_pull_has_postseason_games(mon
 
 
 @pytest.mark.parametrize("family", sorted(SAVANT_STEMS))
-def test_empty_postseason_tables_are_dropped_in_season_and_refused_after(monkeypatch, family, capsys):
+def test_empty_postseason_tables_are_dropped_in_season_and_refused_after(
+    monkeypatch, family, capsys
+):
     from datetime import date
 
     from mlb_model_publish import computes
@@ -368,7 +372,11 @@ def test_empty_postseason_tables_are_dropped_in_season_and_refused_after(monkeyp
 
 @pytest.mark.parametrize(
     "returncode, stderr, ok",
-    [(1, "release not found", True), (1, "no assets match the file pattern", True), (1, "HTTP 502", False)],
+    [
+        (1, "release not found", True),
+        (1, "no assets match the file pattern", True),
+        (1, "HTTP 502", False),
+    ],
 )
 def test_card_fetch_returns_none_only_for_a_missing_card(monkeypatch, returncode, stderr, ok):
     import subprocess
@@ -455,12 +463,14 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
             "result_away_score": [0, 1],
             "matchup_batter_id": ["1", "2"],
             "runners": ["[]", "[]"],
+            "scheduled_innings": [9, 9],
         }
     )
     monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: fake_pbp)
     # the stub LI has two buckets; the leverage gate and the WE pool have their own tests below
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
     monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    monkeypatch.setattr(computes, "check_wpa", lambda wpa, pbp, states, season: None)
     # `import sportsdataverse.mlb.mlb_x as m` binds the FUNCTION, not the
     # module -- the package __init__ re-exports each function under its
     # module's own name and shadows it. sys.modules is the unambiguous handle.
@@ -829,6 +839,9 @@ def _suspended_season(monkeypatch):
 
     sched = json.loads((FIX / "schedule_2016_07_23_24.json").read_text(encoding="utf-8"))
     pbp = pl.read_parquet(FIX / "pbp_suspended_448318_2016.parquet")
+    for d in sched["dates"]:
+        for g in d["games"]:
+            g["scheduledInnings"] = 9  # statsapi's value; the fixture was cut to fewer fields
     listed = [g["gamePk"] for d in sched["dates"] for g in d["games"]]
     assert listed.count(SUSPENDED_PK) == 2  # the fixture still carries the double listing
     pulled: list[int] = []
@@ -856,9 +869,12 @@ def test_suspended_game_is_pulled_once_and_wpa_has_one_row_per_pa(monkeypatch, t
 
     assert pulled.count(SUSPENDED_PK) == 1
     assert len(pulled) == len(set(pulled))
+    cached = pl.read_parquet(tmp_path / "statsapi_pbp_2016.parquet")
+    assert cached["scheduled_innings"].to_list() == [9] * 75  # kept from the schedule
     wpa = out["mlb_wpa"]
-    # 75 PAs plus the game-end row every game carries (the published 448318 had 151)
-    assert wpa.height == pbp.height + 1 == 76
+    # one row per PA, no game-end row (the published 448318 had 151 rows)
+    assert wpa.height == pbp.height == 75
+    assert wpa["wpa"].null_count() == 0
     assert wpa.select("game_id", "at_bat_index").is_duplicated().sum() == 0
 
 
@@ -876,5 +892,92 @@ def test_game_state_build_refuses_a_wpa_table_that_repeats_a_game(monkeypatch):
     monkeypatch.setattr(
         we_mod, "mlb_win_probability_added", lambda we: pl.concat([real(we), real(we)])
     )
-    with pytest.raises(ValueError, match=r"mlb_wpa repeats 152 rows in games \['448318'\]"):
+    with pytest.raises(ValueError, match=r"mlb_wpa repeats 150 rows in games \['448318'\]"):
         computes.compute_game_state(2016)
+
+
+def _big_swing_games() -> pl.DataFrame:
+    """Three real games whose endings swing more than half a win, both ways."""
+    return pl.read_parquet(FIX / "pbp_big_swings.parquet")
+
+
+def _wpa_inputs(season: int):
+    from mlb_model_publish import computes
+    from sportsdataverse.mlb.mlb_run_expectancy import pbp_base_out_states
+    from sportsdataverse.mlb.mlb_win_expectancy import (
+        mlb_win_expectancy,
+        mlb_win_probability_added,
+    )
+
+    pbp = _big_swing_games().filter(pl.col("season") == season).drop("season")
+    states = pbp_base_out_states(pbp)
+    wpa = mlb_win_probability_added(
+        mlb_win_expectancy(pbp, computes.game_results(pbp, season))
+    ).join(states, on=["game_id", "at_bat_index"], how="semi")
+    return pbp, states, wpa
+
+
+@pytest.mark.parametrize(
+    ("season", "at_bat_index", "expected", "tol"),
+    [
+        # Baseball Savant's own delta_home_win_exp for the two 2024 plays
+        (2024, 71, 0.624, 0.02),  # Albies' three-run double, 30 Sep 2024
+        (2024, 75, -0.644, 0.02),  # Lindor's two-run homer an inning later
+        # no Savant value here: a walk-off is worth what the home side still lacked
+        (2020, 68, 0.76, 0.01),  # Bohm's walk-off single in a seven-inning game
+        (2016, 74, -0.544, 0.01),  # Jay's game-ending double play, bases loaded
+    ],
+)
+def test_wpa_puts_the_big_swings_on_the_plays_that_made_them(season, at_bat_index, expected, tol):
+    from mlb_model_publish import computes
+
+    pbp, states, wpa = _wpa_inputs(season)
+    computes.check_wpa(wpa, pbp, states, season)
+    assert wpa.filter(pl.col("at_bat_index") == at_bat_index)["wpa"].item() == pytest.approx(
+        expected, abs=tol
+    )
+
+
+@pytest.mark.parametrize("season", [2016, 2020, 2024])
+def test_wpa_gate_refuses_values_on_the_next_plate_appearance(season):
+    """The published fault: each value one PA late. Every game still sums to its result."""
+    from mlb_model_publish import computes
+
+    pbp, states, wpa = _wpa_inputs(season)
+    late = wpa.sort("game_id", "at_bat_index").with_columns(
+        pl.col("wpa").shift(1).over("game_id").fill_null(pl.col("wpa").last().over("game_id"))
+    )
+    assert late["wpa"].sum() == pytest.approx(wpa["wpa"].sum())
+    with pytest.raises(ValueError, match="swing more than half a win without a run scoring"):
+        computes.check_wpa(late, pbp, states, season)
+
+
+def test_wpa_gate_refuses_missing_rows_missing_values_and_a_wrong_sum():
+    from mlb_model_publish import computes
+
+    pbp, states, wpa = _wpa_inputs(2024)
+    with pytest.raises(ValueError, match="81 rows for 82 plate appearances"):
+        computes.check_wpa(wpa.head(81), pbp, states, 2024)
+    first = pl.col("at_bat_index") == 0
+    blank = wpa.with_columns(pl.when(first).then(None).otherwise(pl.col("wpa")).alias("wpa"))
+    with pytest.raises(ValueError, match="1 mlb_wpa rows without a value"):
+        computes.check_wpa(blank, pbp, states, 2024)
+    off = wpa.with_columns(pl.when(first).then(0.1).otherwise(pl.col("wpa")).alias("wpa"))
+    with pytest.raises(ValueError, match="1 games whose WPA does not sum"):
+        computes.check_wpa(off, pbp, states, 2024)
+
+
+def test_a_seven_inning_season_needs_the_scheduled_length():
+    """631149 was a seven-inning doubleheader game: read as nine, Bohm's walk-off in the
+    bottom of the 7th is not a walk-off at all."""
+    from mlb_model_publish import computes
+
+    pbp = _big_swing_games().filter(pl.col("season") == 2020).drop("season")
+    assert computes.game_results(pbp, 2020)["scheduled_innings"].to_list() == [7]
+    with pytest.raises(ValueError, match="without scheduled_innings"):
+        computes.game_results(pbp.drop("scheduled_innings"), 2020)
+    # any other season is nine innings throughout, so an older cache still builds
+    assert (
+        "scheduled_innings"
+        not in computes.game_results(pbp.drop("scheduled_innings"), 2024).columns
+    )
