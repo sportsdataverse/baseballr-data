@@ -95,6 +95,11 @@ manual one-season order and the per-stage detail.
 | 05 | `scripts/run_05_datasets_build.sh` | offline | persisted html → `ncaa/{teams,schedule_master,rosters}` reference parquet |
 | 07 | `scripts/run_07_datasets_publish.sh` | offline + `gh` | season frames under `ncaa/{dataset}/parquet/`, then the release upload |
 
+Stage 08 (`scripts/run_08_player_xwalk_build.sh`, NCAA↔ESPN players →
+`ncaa/xwalk/espn_athlete_id/{season}.json`) runs on its own after 05 and 06: it
+asks ESPN for one game summary a second and is in neither the daily cron nor the
+backfill driver.
+
 Stage 03 runs twice on purpose: the second pass is what writes the ESPN game
 ids that stage 06 resolves. Stage 02 is the one to chunk (`--max`) and fan out
 across disjoint `--shard i/N` processes; a ban hard-stops that run with `rc=1`,
@@ -268,7 +273,8 @@ baseballr-data/
 │   ├── ncaa_baseball_04_rosters_scrape.py
 │   ├── ncaa_baseball_05_datasets_build.py
 │   ├── ncaa_baseball_06_xwalk_build.py
-│   └── ncaa_baseball_07_datasets_publish.py
+│   ├── ncaa_baseball_07_datasets_publish.py
+│   └── ncaa_baseball_08_player_xwalk_build.py
 ├── scripts/   # bash drivers (the daily/weekly entry points)
 │   ├── _env.sh
 │   ├── bash_functions.sh
@@ -284,6 +290,7 @@ baseballr-data/
 │   ├── run_05_datasets_build.sh
 │   ├── run_06_xwalk_build.sh
 │   ├── run_07_datasets_publish.sh
+│   ├── run_08_player_xwalk_build.sh
 │   └── run_backfill_all.sh
 ├── statcast/
 ├── tests/   # test suite
@@ -297,6 +304,7 @@ baseballr-data/
 │   ├── test_model_manifest.py
 │   ├── test_model_registry.py
 │   ├── test_parse_legacy.py
+│   ├── test_player_xwalk.py
 │   ├── test_stage_numbering.py
 │   ├── test_stages.py
 │   └── test_xwalk.py
@@ -377,6 +385,7 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/ncaa_baseball_05_datasets_build.py`
 - `python/ncaa_baseball_06_xwalk_build.py`
 - `python/ncaa_baseball_07_datasets_publish.py`
+- `python/ncaa_baseball_08_player_xwalk_build.py`
 
 Model release tags published from here: `mlb_fielding_models`, `mlb_game_state`, `mlb_hitting_models`, `mlb_pitching_models`
 

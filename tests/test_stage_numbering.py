@@ -27,9 +27,10 @@ STAGES = (
     ("05", "ncaa_baseball_05_datasets_build", "ncaa_pbp.datasets"),
     ("06", "ncaa_baseball_06_xwalk_build", "ncaa_pbp.xwalk"),
     ("07", "ncaa_baseball_07_datasets_publish", "ncaa_baseball_data_build.cli"),
+    ("08", "ncaa_baseball_08_player_xwalk_build", "ncaa_pbp.player_xwalk"),
 )
 PARENT_OWNED_HOLES: "set[str]" = set()  # 03 filled 2026-08-26
-OFFLINE_STAGES = {"03", "05", "06", "07"}  # no NCAA transport needed (07: gh only)
+OFFLINE_STAGES = {"03", "05", "06", "07", "08"}  # no NCAA transport needed (07: gh only)
 
 
 def test_stage_set_and_ordering() -> None:
