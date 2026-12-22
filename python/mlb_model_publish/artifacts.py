@@ -14,6 +14,12 @@ GH_TIMEOUT_SECONDS = 300
 # Release-notes body used when auto-creating a missing release. Keyed by tag;
 # falls back to a generic note for any other tag.
 _RELEASE_BODY = {
+    "mlb_officials": (
+        "Umpires by game and position, one file per season from 1988 (parquet, csv.gz, rds): "
+        "season, game_date, game_type, game_pk, official_id, official_name, official_position. "
+        "Regular season and postseason, from the MLB Stats API game feeds. Every game from 2000 "
+        "on has its crew; feeds from 1988 to 1999 often name only some of it, or nobody."
+    ),
     "mlb_game_state": (
         "MLB game-state tables per season: the empirical RE24 run-expectancy "
         "matrix (within 0.05 of the Tango reference), the win-expectancy state "
@@ -52,6 +58,7 @@ PKG_FUNCTION: dict[str, str] = {
     "mlb_fielding_models": "sportsdataverse.mlb.load_mlb_oaa()",
     "mlb_game_state": "sportsdataverse.mlb.load_mlb_re24_matrix()",
     "mlb_hitting_models": "sportsdataverse.mlb.load_mlb_expected_stats()",
+    "mlb_officials": "sportsdataverse.mlb.load_mlb_officials()",
     "mlb_pitching_models": "sportsdataverse.mlb.load_mlb_xera()",
 }
 _PRODUCER = "python/mlb_model_publish/artifacts.py"
