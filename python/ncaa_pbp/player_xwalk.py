@@ -227,8 +227,10 @@ def espn_side(root: "str | Path", season: int) -> pl.DataFrame:
 def merge_repeat_ids(ncaa: pl.DataFrame, espn: pl.DataFrame) -> "tuple[pl.DataFrame, pl.DataFrame]":
     """Fold the other ESPN ids of a player into one.
 
-    ESPN gives some players more than one id in a season (J.C. Flowers, Florida State 2019: 18671 as a
-    hitter and 26434 as a pitcher). Two athletes of one team with the
+    About one player in twelve has more than one ESPN id in a season (2,305 across 2019 and 2021 to 2026):
+    mostly a new record from some date on, sometimes one id as a hitter and one as a pitcher (J.C. Flowers,
+    Florida State 2019: 18671 and 26434). In 18 pairs seen in one game together, both ids had the same
+    position and lineup slot, or one batted and the other pitched. Two athletes of one team with the
     same name are one person when the NCAA roster has that name exactly once; with two on the roster they
     stay apart, and the matcher leaves them NULL.
 
