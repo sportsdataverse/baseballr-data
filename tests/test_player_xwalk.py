@@ -346,3 +346,107 @@ def test_only_the_weak_fuzzy_match_is_taken_back() -> None:
     assert after["espn_athlete_id"].to_list() == [None, "1"]
     assert after["match_method"].to_list() == [None, "name"]
     assert after["unmatched_reason"].to_list() == ["no_candidate", None]
+
+
+ILLINOIS, NOTRE_DAME = "153", "81"
+
+
+def _illinois(root: Path) -> pl.DataFrame:
+    """Leaves the 2015 game and both rosters on disk; returns the two teams' crosswalk rows."""
+    payload = json.loads((FIXTURES / "summary_351511081.json").read_text("utf-8"))
+    out = player_xwalk.athletes_dir(root, 2015)
+    out.mkdir(parents=True)
+    (out / "351511081.json").write_text(json.dumps(player_xwalk.game_athletes(payload)), "utf-8")
+    shutil.copy(
+        FIXTURES / "rosters_2015.parquet", root / "ncaa" / "rosters" / "parquet" / "2015.parquet"
+    )
+    return pl.DataFrame(
+        {
+            "season": [2015, 2015],
+            "ncaa_season_team_id": ["17877", "17958"],
+            "espn_team_id": [ILLINOIS, NOTRE_DAME],
+        }
+    )
+
+
+def _sides(root: Path) -> "tuple[pl.DataFrame, pl.DataFrame, dict]":
+    """Both sides of the 2015 game and the NCAA id of each roster name."""
+    ncaa = player_xwalk.ncaa_side(root, 2015, _illinois(root))
+    return ncaa, player_xwalk.espn_side(root, 2015), dict(ncaa.select("name", "id").iter_rows())
+
+
+def test_every_player_of_a_2015_game_is_found_by_a_short_first_name(root: Path) -> None:
+    frame = player_xwalk.build_season_xwalk(root, 2015, team_xwalk=_illinois(root))
+    hits = frame.drop_nulls("espn_athlete_id")
+    assert hits["espn_athlete_id"].n_unique() == hits.height == 21
+    methods = dict(hits.group_by("match_method").len().iter_rows())
+    assert methods == {"name": 7, "short_first_name": 14}
+    roster = pl.read_parquet(FIXTURES / "rosters_2015.parquet")
+    names = dict(roster.select("player_id", "player_name").iter_rows())
+    found = {e: names[n] for n, e in hits.select("ncaa_player_id", "espn_athlete_id").iter_rows()}
+    assert found["10306"] == "Reid Roper"  # ESPN: "Re. Roper"
+    assert found["9340"] == "Ryne Roper"  # ESPN: "Ry. Roper"
+    assert found["9336"] == "Pat McInerney"  # ESPN: "P Mcinerney"
+    assert hits["unmatched_reason"].null_count() == hits.height
+    line = player_xwalk.summary_line(frame, 21)
+    assert "roster rows 21/71 (29.6%)" in line
+    assert "ESPN players linked 21/21 (100.0%)" in line
+
+
+def test_an_initial_that_fits_two_players_links_neither(root: Path) -> None:
+    # Notre Dame had Cavan and Conor Biggio; "C. Biggio" is ESPN's own short name for Cavan.
+    ncaa, espn, _ = _sides(root)
+    short = pl.when(pl.col("id") == "10024").then(pl.lit("C. Biggio")).otherwise("name")
+    named, links = player_xwalk.split_short_names(ncaa, espn.with_columns(short.alias("name")))
+    assert "10024" not in [i for found in links.values() for i in found]
+    # and the fuzzy tier does not get to guess
+    assert named.filter(pl.col("id") == "10024")["name"].to_list() == [None]
+
+
+@pytest.mark.parametrize("espn_name", ["Will Krug", "William Krug", "W. Krug", "Wi. Krug"])
+def test_either_first_name_may_be_the_short_one(root: Path, espn_name: str) -> None:
+    ncaa, espn, ids = _sides(root)
+    krug = espn.filter(pl.col("id") == "10307").with_columns(pl.lit(espn_name).alias("name"))
+    links = player_xwalk.split_short_names(ncaa, krug)[1]
+    # "Will Krug" is the roster's own spelling: the full-name tier has it
+    assert links == ({} if espn_name == "Will Krug" else {(ILLINOIS, ids["Will Krug"]): ["10307"]})
+
+
+def test_a_different_first_name_or_surname_is_not_a_short_one(root: Path) -> None:
+    ncaa, espn, _ = _sides(root)
+    krug = espn.filter(pl.col("id") == "10307")
+    for name in ("Walt Krug", "W. Kruger", "Krug", None):
+        named, links = player_xwalk.split_short_names(
+            ncaa, krug.with_columns(pl.lit(name, dtype=pl.Utf8).alias("name"))
+        )
+        assert links == {}
+        assert named["name"].to_list() == [name]
+
+
+def test_a_short_name_never_moves_a_match(root: Path) -> None:
+    ncaa, espn, ids = _sides(root)
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import match_players
+
+    # Lane Richards is matched by name; a second record of him by initial becomes his other id.
+    frame = match_players(ncaa, espn).with_columns(
+        pl.lit(None, dtype=pl.List(pl.Utf8)).alias("espn_other_athlete_ids")
+    )
+    lane, reid = ids["Lane Richards"], ids["Reid Roper"]
+    out = player_xwalk.link_short_names(
+        frame,
+        {
+            (NOTRE_DAME, lane): ["1", "10029"],
+            (ILLINOIS, reid): ["10306", "2"],
+            (ILLINOIS, ids["Ryne Roper"]): ["3"],
+            (NOTRE_DAME, ids["Conor Biggio"]): ["3"],  # one id, two players: neither
+        },
+    )
+    rows = {r["ncaa_player_id"]: r for r in out.to_dicts()}
+    before = {r["ncaa_player_id"]: r for r in frame.to_dicts()}
+    assert rows[lane] == {**before[lane], "espn_other_athlete_ids": ["1"]}
+    assert rows[lane]["espn_athlete_id"] == "10029"
+    assert rows[reid]["espn_athlete_id"] == "10306"
+    assert rows[reid]["espn_other_athlete_ids"] == ["2"]
+    assert rows[reid]["match_method"] == "short_first_name"
+    for name in ("Ryne Roper", "Conor Biggio"):
+        assert rows[ids[name]] == before[ids[name]]

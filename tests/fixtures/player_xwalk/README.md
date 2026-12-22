@@ -8,5 +8,7 @@ Real captures for `tests/test_player_xwalk.py`, cut to the fields the stage read
 | `team_xwalk_2026.parquet` | The two teams' rows of the published `ncaa_baseball_espn_team_crosswalk.parquet` |
 | `summary_391661058.json` | The same cut of event 391661058, Florida State only (2019-06-15): 13 athletes, with J.C. Flowers under two ESPN ids, `J.C. (H) Flowers` and `J.C. (P) Flowers` |
 | `rosters_2019.parquet` | `ncaa/rosters/parquet/2019.parquet`: Florida State |
+| `summary_351511081.json` | The same cut of event 351511081 (Illinois and Notre Dame, 2015-05-31): 21 athletes, 14 of them by initial or abbreviation, among them `Re. Roper` and `Ry. Roper` of Illinois |
+| `rosters_2015.parquet` | `ncaa/rosters/parquet/2015.parquet`: Illinois (Reid and Ryne Roper) and Notre Dame |
 
 Cut 2026-12-22.
