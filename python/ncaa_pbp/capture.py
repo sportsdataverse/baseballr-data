@@ -17,8 +17,10 @@ render the identical per-inning ``<table class="table">`` markup. The
 :func:`sportsdataverse.baseball.college_baseball.parse_college_baseball_ncaa_pbp`
 + ``..._box`` parsers (shipped in sdv-py) consume these bundles.
 
-(``umpires`` is intentionally omitted -- stats.ncaa.org's ``/umpires`` fetch does
-not resolve and ``/officials`` carries no umpire data; a documented TODO.)
+The umpire crew is on ``/contests/{id}/officials``. It is opt-in (``umpires=True``,
+stage 02 ``--umpires``), because the D-I bundles saved without it would otherwise all
+count as incomplete. About one game in ten has no such tab: it is asked for only when
+the game's own pages link it.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ _MIN_PBP_BYTES = 15_000  # a real baseball/softball pbp page is ~45-55 KB; a stu
 # Extra game-detail tabs captured alongside play_by_play (best-effort). Each maps
 # to a stats.ncaa.org ``/contests/{id}/{tab}`` page and a sdv-py college_baseball parser.
 _EXTRA_TABS = ("box_score", "team_stats", "individual_stats", "situational_stats")
+_UMPIRES_TAB = "officials"
 
 
 def bundle_path(contest_id: "str | int", out_dir: "str | Path") -> Path:
@@ -50,16 +53,25 @@ def _load_bundle(path: Path) -> "Optional[dict[str, object]]":
         return None
 
 
-def _missing_tabs(bundle: "dict[str, object]") -> "list[str]":
-    return [tab for tab in _EXTRA_TABS if bundle.get(tab) is None]
+def _links_umpires(bundle: "dict[str, object]") -> bool:
+    link = f"/contests/{bundle.get('contest_id')}/{_UMPIRES_TAB}"
+    return any(link in str(bundle.get(tab) or "") for tab in ("play_by_play", *_EXTRA_TABS))
 
 
-def is_captured(contest_id: "str | int", out_dir: "str | Path") -> bool:
+def _missing_tabs(bundle: "dict[str, object]", umpires: bool = False) -> "list[str]":
+    missing = [tab for tab in _EXTRA_TABS if bundle.get(tab) is None]
+    if umpires and bundle.get(_UMPIRES_TAB) is None and _links_umpires(bundle):
+        missing.append(_UMPIRES_TAB)
+    return missing
+
+
+def is_captured(contest_id: "str | int", out_dir: "str | Path", *, umpires: bool = False) -> bool:
     """Resume predicate -- only a COMPLETE bundle is skipped. A tab whose fetch was
     refused (a site-wide Terms lockout) is stored null; counting that bundle as
-    captured hid the gap from stage 02's retry passes and its publish gate."""
+    captured hid the gap from stage 02's retry passes and its publish gate.
+    With ``umpires``, a game that links an umpires tab needs that one too."""
     bundle = _load_bundle(bundle_path(contest_id, out_dir))
-    return bundle is not None and not _missing_tabs(bundle)
+    return bundle is not None and not _missing_tabs(bundle, umpires)
 
 
 def _is_whole(html: "Optional[str]") -> bool:
@@ -90,6 +102,7 @@ def capture_contest(
     out_dir: "str | Path",
     *,
     pbp_settled: bool = False,
+    umpires: bool = False,
 ) -> str:
     """Fetch + persist one contest bundle, or repair a saved one's null tabs.
 
@@ -99,6 +112,8 @@ def capture_contest(
     ``pbp_settled`` (a past season): this contest's page shell without inning tables
     is final -- stats.ncaa.org never got pbp for the game -- so it is kept, not
     retried forever. Off for the current season, where pbp can post days late.
+
+    ``umpires`` also stores the ``officials`` tab of a game that links one.
     """
     path = bundle_path(contest_id, out_dir)
     bundle = _load_bundle(path)
@@ -110,13 +125,15 @@ def capture_contest(
         if not (_looks_real(pbp) or (pbp_settled and _is_game_page(pbp, contest_id))):
             return "failed"
         bundle = {"contest_id": str(contest_id), "play_by_play": pbp}
-    todo = _missing_tabs(bundle)
+    todo = _missing_tabs(bundle, umpires)
     if not todo:
         return "skipped"
     for tab in todo:  # best-effort; pbp already landed, so a tab miss is null (a rerun repairs it)
         try:
             bundle[tab] = fetch_fn(f"contests/{contest_id}/{tab}")
         except Exception:  # noqa: BLE001
+            bundle[tab] = None
+        if tab == _UMPIRES_TAB and not _is_whole(bundle[tab]):
             bundle[tab] = None
     bundle["captured_at"] = datetime.now(timezone.utc).isoformat()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -135,6 +152,7 @@ def capture_season(
     max_contests: "Optional[int]" = None,
     max_consecutive_failures: int = 25,
     pbp_settled: bool = False,
+    umpires: bool = False,
 ) -> "dict[str, int]":
     """Capture every not-yet-captured contest. Idempotent; hard-stops on a storm.
 
@@ -145,6 +163,7 @@ def capture_season(
         max_contests: stop after this many NEW captures (chunking; None = all).
         max_consecutive_failures: trip the breaker after this many failures in a row.
         pbp_settled: keep games with no pbp on the site (past seasons; see capture_contest).
+        umpires: also store the umpires tab (see capture_contest).
 
     Returns:
         ``{"captured": n, "skipped": n, "failed": n}``.
@@ -158,7 +177,9 @@ def capture_season(
     for contest_id in contest_ids:
         if max_contests is not None and stats["captured"] >= max_contests:
             break
-        result = capture_contest(fetch_fn, contest_id, out_dir, pbp_settled=pbp_settled)
+        result = capture_contest(
+            fetch_fn, contest_id, out_dir, pbp_settled=pbp_settled, umpires=umpires
+        )
         stats[result] += 1
         consecutive = consecutive + 1 if result == "failed" else 0
         if consecutive >= max_consecutive_failures:

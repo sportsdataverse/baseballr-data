@@ -88,7 +88,7 @@ manual one-season order and the per-stage detail.
 |---|---|---|---|
 | 01 | `scripts/run_01_schedules_scrape.sh` | online | team lists + team pages → persisted html + `ncaa/schedule_master/parquet/{season}.parquet` |
 | 04 | `scripts/run_04_rosters_scrape.sh` | online | `teams/{id}/roster` → `ncaa/rosters_html/{season}/` |
-| 02 | `scripts/run_02_games_scrape.sh` | online | the 5-tab bundle per uncaptured contest → `ncaa/raw/{season}/{contest_id}.json.gz` |
+| 02 | `scripts/run_02_games_scrape.sh` | online | the 5-tab bundle per uncaptured contest (`--umpires` adds the umpires tab where the game has one) → `ncaa/raw/{season}/{contest_id}.json.gz` |
 | 03 | `scripts/run_03_games_parse.sh` | offline | raw bundles + legacy R-era trees → parsed payloads under `ncaa/json/` |
 | 06 | `scripts/run_06_xwalk_build.sh` | mostly offline | NCAA↔ESPN game crosswalk → `ncaa/xwalk/espn_game_id/{season}.json` |
 | 03 | `scripts/run_03_games_parse.sh` | offline | re-run, so parsed payloads pick up the ESPN stamps from 06 |

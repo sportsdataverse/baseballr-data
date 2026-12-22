@@ -87,6 +87,54 @@ def test_null_tab_is_not_captured_and_is_repaired_alone(tmp_path: Path) -> None:
     assert capture_contest(ok, "6357953", tmp_path) == "skipped"
 
 
+_UMPIRES = "<table></table>" + "x" * 16_000 + "Terms and Conditions"
+
+
+def _with_umpires(calls: "list[str]", umpires: str = _UMPIRES, linked: bool = True):
+    def fetch(path: str) -> str:
+        calls.append(path.rsplit("/", 1)[-1])
+        if path.endswith("play_by_play"):
+            page = _real_pbp().replace("/contests/6357953/officials", "")
+            return (
+                page.replace("<body", "<a href='/contests/6357953/officials'></a><body", 1)
+                if linked
+                else page
+            )
+        return umpires if path.endswith("officials") else f"<html>{path}"
+
+    return fetch
+
+
+def test_umpires_are_added_to_a_saved_bundle_only_when_asked_for(tmp_path: Path) -> None:
+    calls: "list[str]" = []
+    fetch = _with_umpires(calls)
+    assert capture_contest(fetch, "6357953", tmp_path) == "captured"
+    assert "officials" not in calls
+    assert is_captured("6357953", tmp_path)  # the D-I nightly must not come back for it
+    assert not is_captured("6357953", tmp_path, umpires=True)
+
+    calls.clear()
+    assert capture_contest(fetch, "6357953", tmp_path, umpires=True) == "captured"
+    assert calls == ["officials"]
+    assert is_captured("6357953", tmp_path, umpires=True)
+    assert capture_contest(fetch, "6357953", tmp_path, umpires=True) == "skipped"
+
+
+def test_game_without_an_umpires_tab_is_complete(tmp_path: Path) -> None:
+    calls: "list[str]" = []
+    capture_season(["6357953"], _with_umpires(calls, linked=False), tmp_path, umpires=True)
+    assert "officials" not in calls
+    assert is_captured("6357953", tmp_path, umpires=True)
+
+
+def test_umpires_page_cut_off_on_the_way_is_asked_for_again(tmp_path: Path) -> None:
+    calls: "list[str]" = []
+    capture_season(["6357953"], _with_umpires(calls, umpires="<html>stub"), tmp_path, umpires=True)
+    assert calls[-1] == "officials"
+    assert is_captured("6357953", tmp_path)
+    assert not is_captured("6357953", tmp_path, umpires=True)
+
+
 def test_unreadable_bundle_is_refetched(tmp_path: Path) -> None:
     """A write cut short by a kill must not pass as captured."""
     p = bundle_path("6357953", tmp_path)

@@ -90,6 +90,11 @@ def main(argv: "list[str] | None" = None) -> int:
         help="capture every division in the master (D-II/III backfill)",
     )
     ap.add_argument(
+        "--umpires",
+        action="store_true",
+        help="also store the umpires tab; a saved bundle that links one and lacks it counts as missing",
+    )
+    ap.add_argument(
         "--count-missing",
         action="store_true",
         help="print how many of the season's contests have no bundle yet; capture nothing",
@@ -112,7 +117,7 @@ def main(argv: "list[str] | None" = None) -> int:
             print(f"season {args.season}: schedule master has no contest ids", file=sys.stderr)
             return 2
         out = raw_dir(root, args.season)
-        print(sum(not is_captured(c, out) for c in contests))
+        print(sum(not is_captured(c, out, umpires=args.umpires) for c in contests))
         return 0
     if args.shard:
         i, n = args.shard
@@ -134,6 +139,7 @@ def main(argv: "list[str] | None" = None) -> int:
             raw_dir(root, args.season),
             max_contests=args.max,
             pbp_settled=season_settled(args.season),
+            umpires=args.umpires,
         )
     except RuntimeError as exc:  # breaker tripped -- ban hard-stop
         print(f"[games] HARD STOP: {exc}", file=sys.stderr)
