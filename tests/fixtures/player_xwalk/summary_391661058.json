@@ -1,0 +1,227 @@
+{
+ "header": {
+  "id": "391661058",
+  "season": {
+   "year": 2019,
+   "current": false,
+   "type": 4
+  },
+  "competitions": [
+   {
+    "id": "391661058",
+    "date": "2019-06-15T23:00Z"
+   }
+  ]
+ },
+ "rosters": [
+  {
+   "homeAway": "away",
+   "team": {
+    "id": "72",
+    "displayName": "Florida State Seminoles"
+   },
+   "roster": [
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "22748",
+      "displayName": "Mike Salvatore",
+      "shortName": "M. Salvatore"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "30604",
+      "displayName": "Reese Albert",
+      "shortName": "R. Albert"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "19162",
+      "displayName": "Drew Mendoza",
+      "shortName": "D. Mendoza"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29760",
+      "displayName": "Robby Martin",
+      "shortName": "R. Martin"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "18671",
+      "displayName": "J.C. (H) Flowers",
+      "shortName": "J.C. (H) Flowers"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29763",
+      "displayName": "Carter Smith",
+      "shortName": "C. Smith"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29761",
+      "displayName": "Matheu Nelson",
+      "shortName": "M. Nelson"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29759",
+      "displayName": "Nander De Sedas",
+      "shortName": "N. De Sedas"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29757",
+      "displayName": "Tim Becker",
+      "shortName": "T. Becker"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "23213",
+      "displayName": "Cooper Swanson",
+      "shortName": "C. Swanson"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "29758",
+      "displayName": "Elijah Cabell",
+      "shortName": "E. Cabell"
+     }
+    }
+   ]
+  }
+ ],
+ "boxscore": {
+  "players": [
+   {
+    "team": {
+     "id": "72"
+    },
+    "statistics": [
+     {
+      "type": "batting",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "22748",
+         "displayName": "Mike Salvatore",
+         "shortName": "M. Salvatore"
+        }
+       },
+       {
+        "athlete": {
+         "id": "30604",
+         "displayName": "Reese Albert",
+         "shortName": "R. Albert"
+        }
+       },
+       {
+        "athlete": {
+         "id": "19162",
+         "displayName": "Drew Mendoza",
+         "shortName": "D. Mendoza"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29760",
+         "displayName": "Robby Martin",
+         "shortName": "R. Martin"
+        }
+       },
+       {
+        "athlete": {
+         "id": "18671",
+         "displayName": "J.C. (H) Flowers",
+         "shortName": "J.C. (H) Flowers"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29763",
+         "displayName": "Carter Smith",
+         "shortName": "C. Smith"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29761",
+         "displayName": "Matheu Nelson",
+         "shortName": "M. Nelson"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29759",
+         "displayName": "Nander De Sedas",
+         "shortName": "N. De Sedas"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29757",
+         "displayName": "Tim Becker",
+         "shortName": "T. Becker"
+        }
+       },
+       {
+        "athlete": {
+         "id": "23213",
+         "displayName": "Cooper Swanson",
+         "shortName": "C. Swanson"
+        }
+       },
+       {
+        "athlete": {
+         "id": "29758",
+         "displayName": "Elijah Cabell",
+         "shortName": "E. Cabell"
+        }
+       }
+      ]
+     },
+     {
+      "type": "pitching",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "19739",
+         "displayName": "Drew Parrish",
+         "shortName": "D. Parrish"
+        }
+       },
+       {
+        "athlete": {
+         "id": "26434",
+         "displayName": "J.C. (P) Flowers",
+         "shortName": "J.C. (P) Flowers"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

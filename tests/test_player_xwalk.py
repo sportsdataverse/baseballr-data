@@ -200,6 +200,7 @@ def test_main_writes_the_crosswalk_and_reports_a_stop(
         "espn_athlete_id",
         "match_method",
         "unmatched_reason",
+        "espn_other_athlete_ids",
     }
     assert "ESPN players linked 26/26" in capsys.readouterr().out
 
@@ -218,3 +219,82 @@ def test_the_live_fetch_goes_through_the_wrapper(monkeypatch) -> None:
     assert player_xwalk._live_fetch_game(GAME)["header"]["id"] == GAME
     assert seen["url"].endswith("/baseball/college-baseball/summary")
     assert (str(seen["params"]["event"]), seen["cache_ttl"]) == (GAME, 0)
+
+
+FLORIDA_STATE = "72"
+FLOWERS = ("18671", "26434")  # ESPN's ids for J.C. Flowers as a hitter and as a pitcher
+
+
+def _florida_state(root: Path, *, cleaned: bool = True) -> "tuple[pl.DataFrame, pl.DataFrame]":
+    """Both sides of Florida State 2019, from one real game and the season's roster."""
+    payload = json.loads((FIXTURES / "summary_391661058.json").read_text("utf-8"))
+    rows = player_xwalk.game_athletes(payload)
+    if not cleaned:  # files saved before the tags were stripped hold ESPN's own text
+        raw = {
+            a["athlete"]["id"]: a["athlete"]["displayName"]
+            for t in payload["boxscore"]["players"]
+            for s in t["statistics"]
+            for a in s["athletes"]
+        }
+        rows = [{**r, "name": raw[r["athlete_id"]]} for r in rows]
+    out = player_xwalk.athletes_dir(root, 2019)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "391661058.json").write_text(json.dumps(rows), "utf-8")
+    shutil.copy(
+        FIXTURES / "rosters_2019.parquet", root / "ncaa" / "rosters" / "parquet" / "2019.parquet"
+    )
+    teams = pl.DataFrame({"ncaa_season_team_id": ["471296"], "espn_team_id": [FLORIDA_STATE]})
+    return player_xwalk.ncaa_side(root, 2019, teams), player_xwalk.espn_side(root, 2019)
+
+
+@pytest.mark.parametrize(
+    ("espn", "clean"),
+    [
+        ("Xander - P Mercurius", "Xander Mercurius"),
+        ("J.C. (P) Flowers", "J.C. Flowers"),
+        ("J.C. (H) Flowers", "J.C. Flowers"),
+        ("Nander De Sedas", "Nander De Sedas"),
+        (None, None),
+    ],
+)
+def test_position_tags_leave_the_name(espn: "str | None", clean: "str | None") -> None:
+    assert player_xwalk._clean_name(espn) == clean
+
+
+@pytest.mark.parametrize("cleaned", [True, False])
+def test_a_two_way_player_keeps_one_id_and_names_the_other(root: Path, cleaned: bool) -> None:
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import match_players
+
+    ncaa, espn = _florida_state(root, cleaned=cleaned)
+    assert set(espn.filter(pl.col("name") == "J.C. Flowers")["id"]) == set(FLOWERS)
+    # without the merge the two ids tie and nobody is linked
+    tied = match_players(ncaa, espn).filter(pl.col("ncaa_player_id") == "6016050")
+    assert tied["espn_athlete_id"].to_list() == [None]
+    merged, people = player_xwalk.merge_two_way(ncaa, espn)
+    assert people.to_dicts() == [
+        {
+            "espn_team_id": FLORIDA_STATE,
+            "espn_athlete_id": FLOWERS[0],
+            "espn_other_athlete_ids": [FLOWERS[1]],
+        }
+    ]
+    assert merged.height == espn.height - 1
+    hit = match_players(ncaa, merged).filter(pl.col("ncaa_player_id") == "6016050")
+    assert hit["espn_athlete_id"].to_list() == [FLOWERS[0]]
+
+
+def test_the_id_seen_in_more_games_is_the_one_kept(root: Path) -> None:
+    ncaa, espn = _florida_state(root)
+    more = espn.with_columns(
+        pl.when(pl.col("id") == FLOWERS[1]).then(3).otherwise(1).alias("games")
+    )
+    people = player_xwalk.merge_two_way(ncaa, more)[1]
+    assert people["espn_athlete_id"].to_list() == [FLOWERS[1]]
+
+
+def test_two_players_of_one_name_on_the_roster_are_never_merged(root: Path) -> None:
+    ncaa, espn = _florida_state(root)
+    flowers = ncaa.filter(pl.col("id") == "6016050").with_columns(pl.lit("1").alias("id"))
+    merged, people = player_xwalk.merge_two_way(pl.concat([ncaa, flowers]), espn)
+    assert people.height == 0
+    assert merged.height == espn.height
