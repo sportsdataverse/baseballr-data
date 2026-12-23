@@ -1,6 +1,6 @@
 {
   "tag": "mlb_game_state",
-  "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance plus a game-end row per game",
+  "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance",
   "source": "sdv-py mlb_run_expectancy / mlb_win_expectancy over statsapi.mlb.com regular-season pbp",
   "seasons": [
     2015,
@@ -21,83 +21,85 @@
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4986,
       "mlb_leverage_index": 4986,
-      "mlb_wpa": 186548
+      "mlb_wpa": 184119
     },
     "2016": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4979,
       "mlb_leverage_index": 4979,
-      "mlb_wpa": 187442
+      "mlb_wpa": 185014
     },
     "2017": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4974,
       "mlb_leverage_index": 4974,
-      "mlb_wpa": 188126
+      "mlb_wpa": 185696
     },
     "2018": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4945,
       "mlb_leverage_index": 4945,
-      "mlb_wpa": 188010
+      "mlb_wpa": 185579
     },
     "2019": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 5004,
       "mlb_leverage_index": 5004,
-      "mlb_wpa": 189309
+      "mlb_wpa": 186880
     },
     "2020": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4403,
       "mlb_leverage_index": 4403,
-      "mlb_wpa": 67545
+      "mlb_wpa": 66647
     },
     "2021": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4981,
       "mlb_leverage_index": 4981,
-      "mlb_wpa": 184591
+      "mlb_wpa": 182162
     },
     "2022": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4925,
       "mlb_leverage_index": 4925,
-      "mlb_wpa": 184898
+      "mlb_wpa": 182468
     },
     "2023": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4983,
       "mlb_leverage_index": 4983,
-      "mlb_wpa": 186936
+      "mlb_wpa": 184506
     },
     "2024": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4945,
       "mlb_leverage_index": 4945,
-      "mlb_wpa": 185332
+      "mlb_wpa": 182903
     },
     "2025": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4953,
       "mlb_leverage_index": 4953,
-      "mlb_wpa": 185817
+      "mlb_wpa": 183387
     },
     "2026": {
       "mlb_re24_matrix": 24,
       "mlb_we_table": 4970,
       "mlb_leverage_index": 4970,
-      "mlb_wpa": 186757
+      "mlb_wpa": 184328
     }
   },
   "gate_anchors": {
     "re24_vs_tango_max_abs_diff": 0.05,
     "wpa_spearman_vs_statsapi_wp": 0.95,
-    "per_game_wpa_sum_identity_tol": 0.02
+    "per_game_wpa_sum_identity_tol": 1e-09,
+    "wpa_swings_over_half_without_a_run_or_two_outs_max": 0
   },
   "notes": [
     "Game results derive from each game's terminal result_*_score -- one statsapi pull per season, no second surface.",
     "Leverage index IS published (mlb_leverage_index): the mean |delta WE| that a plate appearance starting in each state causes (the game's result after its last PA), with WE read from one table pooled over the 2015-2026 regular seasons and averaged over the season's own plate appearances, normalized so the PA-weighted mean is 1.0.",
+    "wpa is the change in home win expectancy that the plate appearance on its own row made, in P(home win). Its win expectancies come from the run distribution of the 24 base-out states (two equal teams, every game starts at 0.5), not from we_table.",
     "we_table and leverage_index carry the bucket count `n` and a `thin` flag (n < 50). The threshold is measured, not chosen: pooled adjacent-season disagreement in the WE estimate is .0586 mean |dWE| for buckets of 25-50 against .0312 at 100-200 and .0296 at 200+ -- roughly a doubling as bucket size falls through 50. 2020's short season is 93.1% thin buckets (median n=5) against ~81.5% (median n=11) in a full season."
   ]
 }
