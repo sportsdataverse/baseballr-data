@@ -1,0 +1,97 @@
+name: NCAA Baseball Play Labels
+
+# Labels the committed play-by-play seasons again with the installed sportsdataverse
+# parser and replaces the ncaa_baseball_pbp release files. For a parser fix: rows, order
+# and every column the NCAA page itself gives stay as they were (the step refuses
+# otherwise). No raw pages, no payloads, about two minutes a season.
+# By hand only, and a dry run unless told otherwise.
+
+# Same group as every workflow here that commits; never cancelled mid-upload.
+concurrency:
+  group: ${{ github.repository }}-commit
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+    inputs:
+      seasons:
+        description: 'Season or inclusive range (e.g. 2026 or 2012:2026)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Build and check everything, upload and commit nothing'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  relabel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          # The full tree is tens of GB; this reads the built pbp seasons only.
+          filter: blob:none
+          sparse-checkout: |
+            python
+            scripts
+            ncaa/pbp
+            pyproject.toml
+            uv.lock
+          sparse-checkout-cone-mode: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          cache-dependency-glob: uv.lock
+
+      - name: Install
+        run: uv sync --frozen --all-extras --all-groups
+
+      # The .rds file is written by R's arrow.
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Install arrow for R
+        run: Rscript -e 'install.packages("arrow"); library(arrow)'
+
+      - name: Relabel
+        env:
+          # Via env, not inline: a dispatch input interpolated into `run:` is a shell-injection sink.
+          SEASONS: ${{ inputs.seasons }}
+          MODE: ${{ inputs.dry_run && '--dry-run' || '--publish' }}
+          GH_TOKEN: ${{ !inputs.dry_run && secrets.SDV_GH_TOKEN || '' }}
+        run: |
+          uv run --no-sync python python/ncaa_baseball_07_datasets_publish.py \
+            relabel --season "$SEASONS" "$MODE"
+
+      # Only after every season uploaded. After a failure nothing is committed, so a
+      # second run starts from the old files and uploads every season again.
+      - name: Commit the relabeled seasons
+        if: ${{ !inputs.dry_run }}
+        env:
+          SEASONS: ${{ inputs.seasons }}
+        run: |
+          git config user.name "Github Action"
+          git config user.email "action@github.com"
+          git add ncaa/pbp
+          if git diff --staged --quiet; then
+            echo "no tree changes"
+            exit 0
+          fi
+          git commit -m "feat(ncaa): relabel play-by-play ${SEASONS} with the current parser"
+          for attempt in 1 2 3 4; do
+            if git push origin HEAD:main; then exit 0; fi
+            echo "push rejected (attempt $attempt); rebasing onto origin/main"
+            git fetch --depth=200 origin main
+            git rebase --merge origin/main || { git rebase --abort; exit 1; }
+            sleep $((attempt * 15))
+          done
+          echo "::error ::push still rejected after 4 attempts"
+          exit 1
