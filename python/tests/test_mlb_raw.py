@@ -6,6 +6,8 @@ are the ones that already went wrong once each during development.
 
 from __future__ import annotations
 
+import polars as pl
+import pytest
 from mlb_raw import parse, schedules
 
 
@@ -422,3 +424,27 @@ def test_current_season_month_missing_a_final_date_is_refetched(tmp_path, monkey
         statcast, "scheduled_game_dates", lambda root, season, month: {f"{season}-10-01"}
     )
     assert not statcast.month_is_open(statcast.month_path(tmp_path, year, 10), tmp_path, year, 10)
+
+
+def test_plays_carry_the_feeds_game_type():
+    payload = _feed_payload()
+    payload["gameData"] = {"game": {"type": "W"}}
+    plays, _, _ = parse.parse_bundle(payload)
+    assert [p["game_type"] for p in plays] == ["W"]
+    assert set(plays[0]) == set(parse.PLAY_SCHEMA)
+    del payload["gameData"]
+    assert parse.parse_bundle(payload)[0][0]["game_type"] is None
+
+
+@pytest.mark.parametrize("carried", [True, False])
+def test_regular_season_filter_works_with_and_without_the_column(tmp_path, carried):
+    from mlb_raw import base_state
+
+    types = pl.DataFrame({"game_pk": [1, 2], "game_type": ["R", "W"]})
+    plays = pl.DataFrame({"game_pk": [1, 1, 2], "inning": [1, 2, 1]})
+    want = plays.head(2)
+    if carried:
+        plays = plays.join(types, on="game_pk")
+    (tmp_path / "mlb" / "schedule").mkdir(parents=True)
+    types.write_parquet(tmp_path / "mlb" / "schedule" / "2025.parquet")
+    assert base_state.regular_season_only(plays, tmp_path, 2025).equals(want)
