@@ -22,6 +22,7 @@ from pathlib import Path
 
 import polars as pl
 
+from ncaa_baseball_data_build import batting_from_pbp
 from ncaa_baseball_data_build._logging import get_logger
 from ncaa_baseball_data_build.builders import (
     PAYLOAD_DATASETS,
@@ -75,6 +76,19 @@ def _reference_frame(spec: DatasetSpec, season: int, raw: Path) -> pl.DataFrame:
     raise FileNotFoundError(f"schedule {season}: neither {master} nor {legacy} exists")
 
 
+def _batting_from_pbp(season: int, base: Path) -> pl.DataFrame:
+    """Batting lines from the built pbp, for a season whose box pages have no stat columns."""
+    if season not in batting_from_pbp.SEASONS:
+        raise ValueError(f"{season} has official batting lines in player_stats")
+    pbp, players = (
+        pl.read_parquet(base / "ncaa" / s.name / "parquet" / f"{s.stem}_{season}.parquet")
+        for s in (REGISTRY["pbp"], REGISTRY["player_stats"])
+    )
+    listed = players.select("contest_id").unique()
+    pbp, _ = relabel_season(pbp.join(listed, on="contest_id", how="semi", maintain_order="left"))
+    return batting_from_pbp.batting_from_pbp(pbp, players)
+
+
 def _finish(
     df: pl.DataFrame, spec: DatasetSpec, season: int, base: Path, *, release: bool
 ) -> pl.DataFrame:
@@ -108,6 +122,8 @@ def build_dataset(
                 f"{spec.name} {season}: no parsed payloads under {raw / 'ncaa' / 'json'}"
             )
         df = frames[spec.name]
+    elif spec.name == "player_batting_from_pbp":
+        df = _batting_from_pbp(season, base)
     else:
         df = _reference_frame(spec, season, raw)
     return _finish(df, spec, season, base, release=release)

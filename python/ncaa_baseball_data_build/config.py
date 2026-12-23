@@ -48,7 +48,7 @@ class DatasetSpec:
 
 
 # Insertion order is the build order for ``--dataset all``: reference frames
-# first, then per-game extracts. No dataset reads another dataset's output.
+# first, then per-game extracts. Only ``player_batting_from_pbp`` reads other datasets' output.
 #
 # COMPAT QUIRK (load-bearing, do not "fix"): the R-era releases that
 # ``baseballr::load_ncaa_*`` reads use the PLURAL tag ``ncaa_baseball_schedules``
@@ -75,6 +75,12 @@ REGISTRY: dict[str, DatasetSpec] = {
         "situational_stats", "situational splits, all categories (`category` column; capture era)"
     ),
     "games": DatasetSpec("games", "game-level index: one row per parsed payload"),
+    # Not in ``--dataset all``: only the seasons whose box pages have no stat columns, and it reads
+    # the built pbp and player_stats parquet instead of the payloads.
+    "player_batting_from_pbp": DatasetSpec(
+        "player_batting_from_pbp",
+        "NOT official: batting lines added up from the plays (2013, 2015-2023 only)",
+    ),
 }
 
 
@@ -97,6 +103,9 @@ PKG_FUNCTION: dict[str, str] = {
     "ncaa_baseball_games": "sportsdataverse.mlb.load_ncaa_baseball_games()",
     "ncaa_baseball_linescore": "sportsdataverse.mlb.load_ncaa_baseball_linescore()",
     "ncaa_baseball_pbp": "sportsdataverse.mlb.load_ncaa_baseball_pbp()",
+    "ncaa_baseball_player_batting_from_pbp": (
+        "sportsdataverse.mlb.load_ncaa_baseball_player_batting_from_pbp()"
+    ),
     "ncaa_baseball_player_stats": "sportsdataverse.mlb.load_ncaa_baseball_player_stats()",
     "ncaa_baseball_rosters": "sportsdataverse.mlb.load_ncaa_baseball_rosters()",
     "ncaa_baseball_schedules": "sportsdataverse.mlb.load_ncaa_baseball_schedule()",
