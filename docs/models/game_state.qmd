@@ -17,7 +17,8 @@ import polars as pl
 from pathlib import Path
 from plotnine import (
     ggplot, aes, geom_tile, geom_text, geom_line, geom_point, geom_histogram,
-    labs, theme_minimal, scale_fill_gradient, facet_wrap,
+    labs, theme_minimal, scale_fill_gradient, scale_fill_gradient2,
+    scale_x_continuous, scale_y_continuous, facet_wrap,
 )
 from great_tables import GT
 from IPython.display import HTML, display
@@ -83,9 +84,9 @@ tbl = (
     wpa.group_by("season")
     .agg(pl.col("game_id").n_unique().alias("games"),
          pl.len().alias("plate_appearances"))
-    .sort("season")
     .join(re24.group_by("season").agg(pl.len().alias("re24_states")), on="season")
     .join(we.group_by("season").agg(pl.len().alias("we_buckets")), on="season")
+    .sort("season")
 )
 gt_show(
     GT(tbl.to_pandas())
@@ -188,12 +189,14 @@ r = re24.filter(pl.col("season") == latest).with_columns(
 
 ```{python}
 #| fig-cap: "Run environment over time: RE24 for three anchor states, by season."
-anchors = ["000", "111", "010"]
-ra = re24.filter(pl.col("base_state").is_in(anchors) & (pl.col("outs") == 0)).with_columns(
-    ("bases " + pl.col("base_state")).alias("state"))
+anchors = {"___": "bases empty", "_2_": "runner on second", "123": "bases loaded"}
+ra = re24.filter(pl.col("base_state").is_in(list(anchors)) & (pl.col("outs") == 0)).with_columns(
+    pl.col("base_state").replace_strict(anchors).alias("state"))
+assert ra.height == len(anchors) * len(SEASONS), "an anchor state matched no rows"
 (
     ggplot(ra.to_pandas(), aes("season", "re", color="state"))
     + geom_line() + geom_point()
+    + scale_x_continuous(breaks=SEASONS[::2])
     + labs(x="season", y="expected runs (0 outs)",
            title="RE24 anchor states across seasons")
     + theme_minimal()
@@ -225,25 +228,29 @@ gt_show(
 ## Win expectancy
 
 ```{python}
-#| fig-cap: "Home win expectancy by inning and score differential (bases empty, 0 outs, latest season)."
+#| fig-cap: "Home win expectancy by inning and score differential (top of the inning, bases empty, 0 outs, latest season; thin buckets left out)."
 w = (
-    we.filter((pl.col("season") == latest) & (pl.col("base_state") == "000")
+    we.filter((pl.col("season") == latest) & (pl.col("base_state") == "___")
               & (pl.col("outs_start") == 0) & (pl.col("half") == "top"))
     .with_columns(pl.col("score_diff_bucket").cast(pl.Int64))
-    .filter(pl.col("score_diff_bucket").abs() <= 4)
+    .filter((pl.col("score_diff_bucket").abs() <= 4) & (pl.col("n") >= THIN_N))
 )
+assert w.height > 0, "the win expectancy filter matched no rows"
 (
     ggplot(w.to_pandas(), aes("inning_capped", "score_diff_bucket", fill="home_win_exp"))
     + geom_tile()
-    + scale_fill_gradient(low="#b2182b", high="#2166ac")
-    + labs(x="inning", y="home score differential",
-           title=f"Win expectancy surface — {latest} (top of inning, bases empty, 0 outs)")
+    + geom_text(aes(label="round(home_win_exp, 2)"), size=8)
+    + scale_fill_gradient2(low="#b2182b", mid="#f7f7f7", high="#2166ac", midpoint=0.5)
+    + scale_x_continuous(breaks=list(range(1, 10)))
+    + scale_y_continuous(breaks=list(range(-4, 5)))
+    + labs(x="inning", y="home score differential", fill="home win\nexpectancy",
+           title=f"Win expectancy, {latest}")
     + theme_minimal()
 )
 ```
 
-The surface fans out with innings exactly as it should: a one-run lead in the
-first is worth ~60%, the same lead in the ninth ~85%+. The publish gate
+The surface fans out with innings exactly as it should: a one-run home lead
+going into the second is worth ~60%, the same lead going into the ninth ~87%. The publish gate
 validates the derived per-PA WPA against statsapi's own win probability at
 Spearman ≥ 0.95.
 
@@ -259,12 +266,7 @@ derivation.
 ```{python}
 if li is None:
     pending(
-        "the <code>mlb_leverage_index</code> stem lands with the next rebuild. "
-        "Validated on real 2024 statsapi play-by-play at build time: "
-        "<strong>PA-weighted mean LI = 1.0000</strong> (1.0 by construction), "
-        "range 0.00&ndash;13.87, and late-and-close states (inning &ge; 8, margin "
-        "&le; 1 run, non-thin) average <strong>1.52</strong> against "
-        "<strong>0.80</strong> for early lopsided ones."
+        "the <code>mlb_leverage_index</code> stem lands with the next rebuild."
     )
 else:
     latest_li = li.filter(pl.col("season") == latest)
@@ -289,7 +291,7 @@ else:
 
 The normalization is **PA-weighted**: the average *plate appearance* has
 LI 1.0, not the average *bucket*. The unweighted mean across buckets is far
-higher (~1.8 in 2024) because high-leverage states are numerous but seldom
+higher (~1.4 in 2024) because high-leverage states are numerous but seldom
 occur — so a naive `mean(leverage_index) == 1` check looks like a bug and is
 not one. Bucket-level LI is also noisier than the WE it derives from (it is a
 second moment of the same counts), which is exactly why the `thin` flag
@@ -299,7 +301,9 @@ travels with it.
 
 WPA's defining property is that it is a **zero-sum credit ledger**: summed
 over a game, home-perspective WPA must equal ±0.5 (start at 50%, end at 0 or
-100%). This is checked here over every committed season:
+100%). A tied game ends at 50% and sums to 0: the 2016 maximum of 0.5 below is
+the one tie in these seasons (game 449244). This is checked here over every
+committed season:
 
 ```{python}
 per_game = (
@@ -364,10 +368,10 @@ homers — exactly the events WPA exists to weight.
 
 ## Avenues for improvement & open issues
 
-- **Fixed in the build (2026-12-22):** the committed `mlb_wpa` files up to this
-  date hold each plate appearance's value on the row after it, from win
-  expectancies read in thin buckets. They stay wrong until the seasons are
-  rebuilt; the WPA figures above are drawn from those files.
+- **Resolved (2026-12-22):** the `mlb_wpa` files published before this date held
+  each plate appearance's value on the row after it, from win expectancies read
+  in thin buckets. All 12 seasons were rebuilt and published that day, and the
+  WPA figures above are drawn from the rebuilt files.
 
 - **Era/park variants** — league-average tables hide park and era structure a
   consumer may want; a park-adjusted variant is cheap from the same substrate.
@@ -377,11 +381,13 @@ homers — exactly the events WPA exists to weight.
   (park x base-out, pooling inning/score) before it is publishable.
 - **Resolved (2026-09-02, PR #14):** leverage index is published as
   `mlb_leverage_index`, on the WE table's own state-bucket key, carrying `n`
-  and `thin`. Validated on real 2024 play-by-play: PA-weighted mean LI
-  1.0000, late-and-close states 1.52 against 0.80 for early lopsided ones.
+  and `thin`. On the rebuilt 2024 file the PA-weighted mean LI is 1.0000 and
+  the 77 late-and-close buckets average 2.13. An early lopsided bucket seldom
+  reaches `n = 50` (none to four a season), so read that row of the table above
+  as an example, not an estimate.
 - **Resolved (2026-09-02, PR #14):** the WE and leverage tables carry the
   bucket count `n` and a `thin` flag (`n < 50`), so 2020's short season is
   marked in the data. The threshold is measured — adjacent-season WE
-  disagreement is .0586 at n=25-50 against .0296 at n>=200 — and 2020 shows
+  disagreement is .0588 at n=25-50 against .0292 at n>=200 — and 2020 shows
   93.1% thin buckets (median n=5) against ~81.5% (median n=11) in a full
   season. Both are recomputed at render time above.
