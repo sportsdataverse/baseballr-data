@@ -6,7 +6,9 @@ the shape the hoops and football ``-raw`` repos write, plus ``espn_other_athlete
 of a player who has more than one (:func:`merge_repeat_ids`), null for everyone else. The matching itself
 is sdv-py's ``scrape.ncaa.espn_player_xwalk.match_players``: players are compared only inside one ESPN
 team, a key must be unique on both sides, and a tie stays NULL. Without jerseys the fuzzy tier has only the
-name to go on, so its pairs must also agree on the surname (:func:`drop_weak_fuzzy`).
+name to go on, so its pairs must also agree on the surname (:func:`drop_weak_fuzzy`). Short first names
+(``"N. Squires"``, most of ESPN's 2015) are linked last, as ``match_method`` ``short_first_name``
+(:func:`split_short_names`, :func:`link_short_names`).
 
 * NCAA side -- ``ncaa/rosters/parquet/{season}.parquet`` (stage 05), its season team ids mapped to
   ESPN through the published team crosswalk, as stage 06 does.
@@ -45,6 +47,8 @@ from ncaa_pbp.schedules import REPO_ROOT
 REQUEST_SPACING = 1.0
 #: Jaro-Winkler floor between the surnames of a fuzzy pair (:func:`drop_weak_fuzzy`).
 SURNAME_FLOOR = 0.85
+#: ``match_method`` of a pair whose first names differ only in length (:func:`link_short_names`).
+SHORT_FIRST_NAME = "short_first_name"
 #: Stop after this many failed fetches with no success between them.
 MAX_FAILURES_IN_A_ROW = 5
 
@@ -224,6 +228,105 @@ def espn_side(root: "str | Path", season: int) -> pl.DataFrame:
     return side.join(games, on=["espn_team_id", "id"], how="left").sort("espn_team_id", "id")
 
 
+def _first_and_surname(name: "Optional[str]") -> "tuple[str, List[str]]":
+    """``"J.B. Van Dyke"`` -> ``("jb", ["van", "dyke"])``; no surname gives an empty list."""
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import _person
+
+    words = _person(name).split()
+    n = 0
+    while n < len(words) - 1 and len(words[n]) == 1:
+        n += 1
+    n = max(n, 1)
+    return "".join(words[:n]), words[n:]
+
+
+def split_short_names(
+    ncaa: pl.DataFrame, espn: pl.DataFrame
+) -> "tuple[pl.DataFrame, dict[tuple[str, str], List[str]]]":
+    """Find the roster player behind each ESPN name whose first name is shortened, or is the longer form.
+
+    ``"N. Squires"`` is Nate Squires, ``"Re. Roper"`` Reid Roper and ``"Cameron Foster"`` Cam Foster: one
+    first name starts the other and the surname is the same. That must fit exactly one player of the
+    team's WHOLE roster. With Jake and John Smith both on it, ``"J. Smith"`` stays unlinked, even when
+    one of them has an ESPN id already.
+
+    Returns:
+        ``espn`` with the initials and dotted abbreviations that fit somebody blanked, so that no other
+        tier guesses at them, and ``{(espn_team_id, ncaa_player_id): ESPN ids}``, the id in most games
+        first. A name the roster has letter for letter is not a short one.
+    """
+    from sportsdataverse.scrape.ncaa.espn_player_xwalk import _person
+
+    listed: "set[tuple[str, str]]" = set()
+    roster: "dict[tuple[str, str], List[tuple[str, str]]]" = {}
+    for team, player, name in ncaa.select("espn_team_id", "id", "name").iter_rows():
+        first, surname = _first_and_surname(name)
+        if team is None or not surname:
+            continue
+        listed.add((team, _person(name)))
+        # Under "Van Dyke" and "Dyke": the source may keep only the last word of a surname.
+        for key in {"".join(surname), surname[-1]}:
+            roster.setdefault((team, key), []).append((first, player))
+    links: "dict[tuple[str, str], List[str]]" = {}
+    blank: "set[tuple[str, str]]" = set()
+    order = espn.sort("games", pl.col("id").cast(pl.Int64), descending=[True, False])
+    for team, athlete, name in order.select("espn_team_id", "id", "name").iter_rows():
+        first, surname = _first_and_surname(name)
+        if not surname or (team, _person(name)) in listed:
+            continue
+        fits = {
+            player
+            for other, player in roster.get((team, "".join(surname)), [])
+            if other.startswith(first) or first.startswith(other)
+        }
+        if fits and (len(first) == 1 or name.split()[0].endswith(".")):
+            blank.add((team, athlete))
+        if len(fits) == 1:
+            links.setdefault((team, *fits), []).append(athlete)
+    names = [
+        None if (team, athlete) in blank else name
+        for team, athlete, name in espn.select("espn_team_id", "id", "name").iter_rows()
+    ]
+    return espn.with_columns(pl.Series("name", names, dtype=pl.Utf8)), links
+
+
+def _all_ids(row: dict) -> "List[str]":
+    return [i for i in (row["espn_athlete_id"], *(row["espn_other_athlete_ids"] or [])) if i]
+
+
+def link_short_names(
+    frame: pl.DataFrame, links: "dict[tuple[str, str], List[str]]"
+) -> pl.DataFrame:
+    """Add the ids :func:`split_short_names` found: a link where a player has none, else one more id.
+
+    Nothing already matched is moved: an id in use on the team is skipped, and a new one never replaces a
+    player's first id. An id that would stand for two different NCAA players (it can appear on two teams)
+    is left out.
+    """
+    rows = frame.to_dicts()
+    used = {(row["espn_team_id"], i) for row in rows for i in _all_ids(row)}
+    owners: "dict[str, set[str]]" = {}
+    for row in rows:
+        for i in _all_ids(row):
+            owners.setdefault(i, set()).add(row["ncaa_player_id"])
+    new = {
+        (team, player): [i for i in ids if (team, i) not in used]
+        for (team, player), ids in links.items()
+    }
+    for (_, player), ids in new.items():
+        for i in ids:
+            owners.setdefault(i, set()).add(player)
+    for row in rows:
+        ids = new.get((row["espn_team_id"], row["ncaa_player_id"]), [])
+        ids = [i for i in ids if len(owners[i]) == 1]
+        if ids and row["espn_athlete_id"] is None:
+            row["espn_athlete_id"], *ids = ids
+            row["match_method"], row["unmatched_reason"] = SHORT_FIRST_NAME, None
+        if ids:
+            row["espn_other_athlete_ids"] = [*(row["espn_other_athlete_ids"] or []), *ids]
+    return pl.DataFrame(rows, schema=frame.schema)
+
+
 def merge_repeat_ids(ncaa: pl.DataFrame, espn: pl.DataFrame) -> "tuple[pl.DataFrame, pl.DataFrame]":
     """Fold the other ESPN ids of a player into one.
 
@@ -348,17 +451,20 @@ def build_season_xwalk(
         team_xwalk if team_xwalk is not None else xwalk.fetch_team_xwalk(), season
     )
     ncaa = ncaa_side(root, season, teams)
-    espn, repeats = merge_repeat_ids(ncaa, espn_side(root, season))
-    return drop_weak_fuzzy(match_players(ncaa, espn), ncaa, espn).join(
+    named, short = split_short_names(ncaa, espn_side(root, season))
+    espn, repeats = merge_repeat_ids(ncaa, named)
+    frame = drop_weak_fuzzy(match_players(ncaa, espn), ncaa, espn).join(
         repeats, on=["espn_team_id", "espn_athlete_id"], how="left", maintain_order="left"
     )
+    return link_short_names(frame, short)
 
 
 def summary_line(frame: pl.DataFrame, espn_players: int) -> str:
     """The match rate over every roster row, over teams ESPN has players for, and of ESPN's players."""
     from sportsdataverse.scrape.ncaa.espn_player_xwalk import summarize
 
-    s = summarize(frame)
+    s = summarize(frame)  # its own "matched" counts only the shared matcher's methods
+    matched = frame.get_column("espn_athlete_id").count()
     covered = s["players"] - s["no_espn_team"] - s["no_espn_players"]
     other = frame.get_column("espn_other_athlete_ids").drop_nulls().explode(empty_as_null=False)
     linked = pl.concat([frame.get_column("espn_athlete_id").drop_nulls(), other]).n_unique()
@@ -367,8 +473,8 @@ def summary_line(frame: pl.DataFrame, espn_players: int) -> str:
         return f"{n}/{of} ({100 * n / of:.1f}%)" if of else f"{n}/0"
 
     return (
-        f"roster rows {pct(s['matched'], s['players'])}  "
-        f"on teams with ESPN players {pct(s['matched'], covered)}  "
+        f"roster rows {pct(matched, s['players'])}  "
+        f"on teams with ESPN players {pct(matched, covered)}  "
         f"ESPN players linked {pct(linked, espn_players)}  "
         + " ".join(f"{k}={v}" for k, v in s.items() if k not in ("players", "matched"))
     )

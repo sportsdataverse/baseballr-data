@@ -1,0 +1,367 @@
+{
+ "header": {
+  "id": "351511081",
+  "season": {
+   "year": 2015,
+   "current": false,
+   "type": 3
+  },
+  "competitions": [
+   {
+    "id": "351511081",
+    "date": "2015-05-31T20:00Z"
+   }
+  ]
+ },
+ "rosters": [
+  {
+   "homeAway": "home",
+   "team": {
+    "id": "81",
+    "displayName": "Notre Dame Fighting Irish"
+   },
+   "roster": [
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10024",
+      "displayName": "Cavan Biggio",
+      "shortName": "C. Biggio"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10025",
+      "displayName": "Kyle Fiala",
+      "shortName": "K. Fiala"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10026",
+      "displayName": "R. Bull",
+      "shortName": "R. Bull"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10027",
+      "displayName": "R. Lidge",
+      "shortName": "R. Lidge"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10028",
+      "displayName": "R. Youngdahl",
+      "shortName": "R. Youngdahl"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10029",
+      "displayName": "Lane Richards",
+      "shortName": "L. Richards"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10030",
+      "displayName": "Zak Kutsulis",
+      "shortName": "Z. Kutsulis"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10031",
+      "displayName": "Jake Shepski",
+      "shortName": "J. Shepski"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10032",
+      "displayName": "M. Hudgins",
+      "shortName": "M. Hudgins"
+     }
+    }
+   ]
+  },
+  {
+   "homeAway": "away",
+   "team": {
+    "id": "153",
+    "displayName": "Illinois Fighting Illini"
+   },
+   "roster": [
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10305",
+      "displayName": "A. Walton",
+      "shortName": "A. Walton"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "3125",
+      "displayName": "R Nagle",
+      "shortName": "R. Nagle"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10306",
+      "displayName": "Re. Roper",
+      "shortName": "Re. Roper"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "2277",
+      "displayName": "J Goldstein",
+      "shortName": "J. Goldstein"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "9330",
+      "displayName": "C. Fletcher",
+      "shortName": "C. Fletcher"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "9336",
+      "displayName": "P Mcinerney",
+      "shortName": "P. Mcinerney"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "2274",
+      "displayName": "D Kerian",
+      "shortName": "D. Kerian"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "10307",
+      "displayName": "W. Krug",
+      "shortName": "W. Krug"
+     }
+    },
+    {
+     "jersey": "0",
+     "athlete": {
+      "id": "9340",
+      "displayName": "Ry. Roper",
+      "shortName": "Ry. Roper"
+     }
+    }
+   ]
+  }
+ ],
+ "boxscore": {
+  "players": [
+   {
+    "team": {
+     "id": "153",
+     "displayName": "Illinois Fighting Illini"
+    },
+    "statistics": [
+     {
+      "type": "batting",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "10305",
+         "displayName": "A. Walton",
+         "shortName": "A. Walton"
+        }
+       },
+       {
+        "athlete": {
+         "id": "3125",
+         "displayName": "R Nagle",
+         "shortName": "R. Nagle"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10306",
+         "displayName": "Re. Roper",
+         "shortName": "Re. Roper"
+        }
+       },
+       {
+        "athlete": {
+         "id": "2277",
+         "displayName": "J Goldstein",
+         "shortName": "J. Goldstein"
+        }
+       },
+       {
+        "athlete": {
+         "id": "9330",
+         "displayName": "C. Fletcher",
+         "shortName": "C. Fletcher"
+        }
+       },
+       {
+        "athlete": {
+         "id": "9336",
+         "displayName": "P Mcinerney",
+         "shortName": "P. Mcinerney"
+        }
+       },
+       {
+        "athlete": {
+         "id": "2274",
+         "displayName": "D Kerian",
+         "shortName": "D. Kerian"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10307",
+         "displayName": "W. Krug",
+         "shortName": "W. Krug"
+        }
+       },
+       {
+        "athlete": {
+         "id": "9340",
+         "displayName": "Ry. Roper",
+         "shortName": "Ry. Roper"
+        }
+       }
+      ]
+     },
+     {
+      "type": "pitching",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "3090",
+         "displayName": "D Johnson",
+         "shortName": "D. Johnson"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "team": {
+     "id": "81",
+     "displayName": "Notre Dame Fighting Irish"
+    },
+    "statistics": [
+     {
+      "type": "batting",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "10024",
+         "displayName": "Cavan Biggio",
+         "shortName": "C. Biggio"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10025",
+         "displayName": "Kyle Fiala",
+         "shortName": "K. Fiala"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10026",
+         "displayName": "R. Bull",
+         "shortName": "R. Bull"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10027",
+         "displayName": "R. Lidge",
+         "shortName": "R. Lidge"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10028",
+         "displayName": "R. Youngdahl",
+         "shortName": "R. Youngdahl"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10029",
+         "displayName": "Lane Richards",
+         "shortName": "L. Richards"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10030",
+         "displayName": "Zak Kutsulis",
+         "shortName": "Z. Kutsulis"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10031",
+         "displayName": "Jake Shepski",
+         "shortName": "J. Shepski"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10032",
+         "displayName": "M. Hudgins",
+         "shortName": "M. Hudgins"
+        }
+       }
+      ]
+     },
+     {
+      "type": "pitching",
+      "athletes": [
+       {
+        "athlete": {
+         "id": "10598",
+         "displayName": "Ryan Smoyer",
+         "shortName": "R. Smoyer"
+        }
+       },
+       {
+        "athlete": {
+         "id": "10613",
+         "displayName": "Evy (P) Ruibal",
+         "shortName": "E. Ruibal"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
