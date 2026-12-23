@@ -431,3 +431,94 @@ def test_qa_row_text_runs_split_stale_score_column_from_missing_plays() -> None:
     assert (flipped["text_away"], flipped["text_home"], flipped["text_match"]) == (3, 2, True)
     # no runs_scored at all -> unverifiable, not a mismatch
     assert _qa_row(payload([{"inning_top_bot": "top"}]))["text_match"] is None
+
+
+# --- relabeling (a parser fix without the raw pages) -----------------------------------
+REAL_PAGE = Path(__file__).parent / "fixtures" / "mba_pbp_6357953.html"
+
+
+def _stale_season(base: Path) -> pl.DataFrame:
+    """A built season of one real captured game, its labels wiped as an older parser might leave them."""
+    from sportsdataverse.baseball.college_baseball import parse_college_baseball_ncaa_pbp
+
+    good = parse_college_baseball_ncaa_pbp(
+        REAL_PAGE.read_text(encoding="utf-8"), contest_id=6357953
+    ).with_columns(
+        source=pl.lit("capture"),
+        espn_game_id=pl.lit(None, dtype=pl.Utf8),
+        game_key=pl.lit("6357953"),
+        season=pl.lit(SEASON, dtype=pl.Int64),
+    )
+    out = base / f"ncaa/pbp/parquet/ncaa_baseball_pbp_{SEASON}.parquet"
+    out.parent.mkdir(parents=True)
+    good.with_columns(
+        play_type=pl.lit("unknown"),
+        is_sacrifice=pl.lit(False),
+        outs_on_play=pl.lit(0, dtype=pl.Int64),
+    ).write_parquet(out)
+    return good
+
+
+def test_relabel_restores_every_label_of_a_real_game(tmp_path: Path) -> None:
+    good = _stale_season(tmp_path)
+    assert good.get_column("play_type").n_unique() > 5  # the page has labels to lose
+    assert main(["relabel", "--season", str(SEASON), "--base", str(tmp_path)]) == 0
+    got = pl.read_parquet(tmp_path / f"ncaa/pbp/parquet/ncaa_baseball_pbp_{SEASON}.parquet")
+    assert got.equals(good) and got.schema == good.schema
+
+
+def test_build_publishes_current_labels_not_the_payloads(tree: Path, tmp_path: Path) -> None:
+    payload = _capture_payload("7000001", 4, 6, 6)
+    payload["pbp"][0]["play_type"] = "unknown"  # what an older parser stored
+    _write_payload(tree, payload)
+    base = tmp_path / "out"
+    assert _build(base, tree, SEASON, dataset="pbp") == 0
+    pbp = pl.read_parquet(base / f"ncaa/pbp/parquet/ncaa_baseball_pbp_{SEASON}.parquet")
+    assert set(pbp.get_column("play_type").to_list()) == {"single"}
+
+
+def test_relabel_skips_a_current_season_and_stops_when_the_rds_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ncaa_baseball_data_build import cli, rds
+
+    published: list[int] = []
+    monkeypatch.setattr(cli, "_publish", lambda spec, season, base, dry: published.append(season))
+    monkeypatch.setattr(rds, "to_rds", lambda src, dst: dst)
+    args = ["relabel", "--season", f"{SEASON}:{SEASON}", "--base", str(tmp_path), "--publish"]
+    _stale_season(tmp_path)
+    assert main(args) == 0 and published == [SEASON]
+    assert main(args) == 0 and published == [SEASON]  # labels are current now
+    assert main([*args, "--force"]) == 0 and published == [SEASON, SEASON]
+
+    def no_r(src: Path, dst: Path) -> Path:
+        raise RuntimeError("Rscript not found")
+
+    monkeypatch.setattr(rds, "to_rds", no_r)
+    with pytest.raises(RuntimeError, match="Rscript"):
+        main([*args, "--force"])
+    assert published == [SEASON, SEASON]
+
+
+def test_relabel_refuses_split_games_and_a_worse_run_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ncaa_baseball_data_build import builders
+
+    good = _stale_season(tmp_path)
+    other = good.with_columns(game_key=pl.lit("other"))
+    with pytest.raises(ValueError, match="next to each other"):
+        builders.relabel_season(pl.concat([good.head(5), other, good.tail(-5)]))
+
+    fresh = builders.relabel_plays
+    assert builders._games_adding_up(good) == 1
+    monkeypatch.setattr(
+        builders, "relabel_plays", lambda rows: fresh(rows).with_columns(runs_scored=pl.lit(0))
+    )
+    with pytest.raises(ValueError, match="add up"):
+        builders.relabel_season(good)
+    monkeypatch.setattr(
+        builders, "relabel_plays", lambda rows: fresh(rows).with_columns(inning=pl.lit(1))
+    )
+    with pytest.raises(ValueError, match="not labels"):
+        builders.relabel_season(good)

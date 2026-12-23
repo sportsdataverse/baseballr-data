@@ -9,6 +9,10 @@ ncaa-mfb-football-data). ``--dataset all`` builds every payload-family dataset
 from ONE sweep over the 100k+ parsed payloads (``builders.build_season``) and
 writes the per-season finals-QA frame to ``ncaa/qa/`` (committed, never
 released).
+
+``relabel --season YYYY[:YYYY] [--publish|--dry-run]`` reads the committed pbp
+seasons and labels their plays again with the installed parser: no raw pages,
+no payloads, about two minutes a season.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from ncaa_baseball_data_build.builders import (
     RELEASE_DIVISIONS,
     build_season,
     recaptured_contests,
+    relabel_season,
 )
 from ncaa_baseball_data_build.config import REGISTRY, DatasetSpec, raw_root
 from ncaa_baseball_data_build.io import write_dataset
@@ -194,6 +199,31 @@ def _build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _relabel(args: argparse.Namespace) -> int:
+    """Label the committed pbp seasons' plays again with the installed parser."""
+    from ncaa_baseball_data_build import rds
+
+    spec = REGISTRY["pbp"]
+    base = Path(args.base)
+    release = args.publish or args.dry_run
+    first, _, last = args.season.partition(":")
+    for season in range(int(first), int(last or first) + 1):
+        parquet = base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
+        df, changed = relabel_season(pl.read_parquet(parquet))
+        log.info("relabel %s: %d plays, changed %s", season, df.height, changed or "nothing")
+        if not changed and not args.force:
+            continue
+        _finish(df, spec, season, base, release=release)
+        if not release:
+            continue
+        # publish_dataset only warns when the .rds cannot be made, which would leave the
+        # old labels in the release's .rds beside a new parquet. Make it here, or stop.
+        staged = base / "ncaa" / "_release_build" / spec.name / f"{spec.stem}_{season}.rds"
+        rds.to_rds(parquet, staged)
+        _publish(spec, season, base, args.dry_run)
+    return 0
+
+
 def _check(args: argparse.Namespace) -> int:
     """Compare each dataset's LOCALLY BUILT seasons against what the release holds.
 
@@ -264,6 +294,19 @@ def main(argv: "list[str] | None" = None) -> int:
         "--dry-run", action="store_true", help="stage release assets, log would-be uploads"
     )
     b.set_defaults(func=_build)
+
+    r = sub.add_parser("relabel", help="label the committed pbp seasons again [+ publish]")
+    r.add_argument("--season", required=True, help="one season or an inclusive range: 2012:2026")
+    r.add_argument("--base", default=str(Path(__file__).resolve().parents[2]))
+    r.add_argument(
+        "--force", action="store_true", help="write and upload a season whose labels are current"
+    )
+    rg = r.add_mutually_exclusive_group()
+    rg.add_argument("--publish", action="store_true", help="upload parquet+csv+rds to the release")
+    rg.add_argument(
+        "--dry-run", action="store_true", help="stage release assets, log would-be uploads"
+    )
+    r.set_defaults(func=_relabel)
 
     c = sub.add_parser("check", help="audit built seasons against what each release actually holds")
     c.add_argument("--dataset", default="all", choices=["all", *REGISTRY])

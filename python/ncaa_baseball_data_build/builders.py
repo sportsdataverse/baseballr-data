@@ -330,6 +330,77 @@ def _concat(frames: "list[pl.DataFrame]", empty_schema: "dict[str, pl.DataType]"
     return pl.concat(frames, how="diagonal_relaxed")
 
 
+#: What the page itself says about a play. Everything else in a pbp row is read from ``description``
+#: by the parser, so it can be read again from the stored rows without the HTML.
+PBP_BASE_COLUMNS: "tuple[str, ...]" = (
+    "contest_id",
+    "inning",
+    "inning_top_bot",
+    "batting",
+    "fielding",
+    "play_number",
+    "score_away",
+    "score_home",
+    "description",
+)
+
+
+def relabel_plays(rows: "list[dict]") -> pl.DataFrame:
+    """ONE game's stored play rows with every label read again by the installed parser.
+
+    The labels in ``ncaa/json`` are the ones the parser gave on the day stage 03 ran, so a parser
+    fix would otherwise need every page parsed again. Pass whole games: the parser decides from all
+    of a game's lines whether the scorer writes in the present tense.
+    """
+    from sportsdataverse.baseball.college_baseball import decompose_college_baseball_plays
+
+    return decompose_college_baseball_plays([{c: r.get(c) for c in PBP_BASE_COLUMNS} for r in rows])
+
+
+def _games_adding_up(df: pl.DataFrame) -> int:
+    """Games whose runs in the play text add up to the last running score."""
+    per_game = df.group_by("game_key").agg(
+        runs=pl.col("runs_scored").sum(),
+        final=pl.col("score_away").last() + pl.col("score_home").last(),
+    )
+    return per_game.filter(pl.col("runs") == pl.col("final")).height
+
+
+def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
+    """A built season pbp frame with its labels read again, and the rows changed per column.
+
+    Works from the committed ``ncaa/pbp/parquet`` file, so it needs neither the raw pages nor the
+    parsed payloads. Rows, order, column order and every non-label column stay as they were.
+
+    Raises:
+        ValueError: A game's rows are not next to each other, a column the page itself gives would
+            change, or fewer games' runs add up to their final score than before.
+    """
+    runs = df.get_column("game_key").rle().struct.unnest()
+    if runs.get_column("value").n_unique() != runs.height:
+        raise ValueError("a game's plays are not next to each other")
+    base = df.select(PBP_BASE_COLUMNS)
+    parts, start = [], 0
+    for n in runs.get_column("len"):
+        parts.append(relabel_plays(base.slice(start, n).to_dicts()))
+        start += n
+    if not parts:
+        return df, {}
+    new = pl.concat(parts)
+    labels = [c for c in new.columns if c in df.columns]
+    out = df.with_columns(new.get_column(c).cast(df.schema[c]) for c in labels)
+    changed = {
+        c: n for c in labels if (n := int(df.get_column(c).ne_missing(out.get_column(c)).sum()))
+    }
+    if moved := [c for c in PBP_BASE_COLUMNS if c in changed]:
+        raise ValueError(f"relabeling changed columns that are not labels: {moved}")
+    before, after = _games_adding_up(df), _games_adding_up(out)
+    if after < before:
+        raise ValueError(f"runs add up to the final in {after} games, {before} before")
+    log.info("runs add up to the final in %d games (%d before)", after, before)
+    return out, changed
+
+
 def build_season(
     season: int,
     root: Path,
@@ -357,6 +428,8 @@ def build_season(
     keep = division_contest_ids(root, season, divisions) if divisions else None
     for payload in iter_payloads(root, season, keep):
         n_payloads += 1
+        # The stored labels are as old as the payload; publish the installed parser's.
+        payload["pbp"] = relabel_plays(payload.get("pbp") or []).to_dicts()
         for name, schema in (
             ("pbp", PBP_SCHEMA),
             ("linescore", LINESCORE_SCHEMA),
