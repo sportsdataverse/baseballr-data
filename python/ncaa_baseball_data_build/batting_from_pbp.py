@@ -61,16 +61,26 @@ def _fold(name: pl.Expr) -> pl.Expr:
     return name.str.to_lowercase().str.strip_chars().str.replace(r"[\s,]+" + SUFFIX, "")
 
 
-def surname(name: pl.Expr) -> pl.Expr:
-    """``Leonard, B.`` / ``B. Leonard`` / ``Brooks Leonard`` / ``LEONARD`` -> ``leonard``."""
+def _last_words(name: pl.Expr) -> pl.Expr:
     name = _fold(name)
     last = (
         pl.when(name.str.contains(","))
         .then(name.str.extract(r"^([^,]+)"))
         .otherwise(pl.coalesce(name.str.extract(r"^\S+\s+(.+)$"), name))
     )
-    last = last.str.replace(r"\s" + SUFFIX, "")
-    return last.str.replace_all(r"[^a-z]", "").replace("", None)
+    return last.str.replace(r"\s" + SUFFIX, "")
+
+
+def surname(name: pl.Expr) -> pl.Expr:
+    """``Leonard, B.`` / ``B. Leonard`` / ``Brooks Leonard`` / ``LEONARD`` -> ``leonard``."""
+    return _last_words(name).str.replace_all(r"[^a-z]", "").replace("", None)
+
+
+def surnames(name: pl.Expr) -> pl.Expr:
+    """Every surname a listed name may be written as: ``Jake Henry Williams`` -> ``henrywilliams``, ``williams``."""
+    words = _last_words(name).str.split(" ")
+    parts = [words.list.slice(i).list.join("").str.replace_all(r"[^a-z]", "") for i in range(4)]
+    return pl.concat_list(parts).list.unique(maintain_order=True)
 
 
 def initial(name: pl.Expr) -> pl.Expr:
@@ -93,8 +103,9 @@ def listed_players(player_stats: pl.DataFrame) -> pl.DataFrame:
         .unique([*side, "number", "name"], keep="first", maintain_order=True)
         .join(school, on=side)
         .select("contest_id", "team", *PLAYER)
-        .with_columns(last=surname(pl.col("name")), first=initial(pl.col("name")))
-        .drop_nulls("last")
+        .with_columns(last=surnames(pl.col("name")), first=initial(pl.col("name")))
+        .explode("last", empty_as_null=False)
+        .filter(pl.col("last") != "")
     )
 
 

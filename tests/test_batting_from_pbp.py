@@ -85,3 +85,16 @@ def test_only_seasons_without_official_numbers(tmp_path):
     assert SEASONS == (2013, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023)
     with pytest.raises(ValueError, match="official batting lines"):
         cli._batting_from_pbp(2024, tmp_path)
+
+
+def test_a_listed_middle_name_does_not_hide_a_teammate():
+    players = _players().with_columns(
+        name=pl.col("name").replace({"Al Smith": "Al Henry Smith", "Bo Smith": "Walker Smith"})
+    )
+    plays = _plays(
+        {"batter": "Smith, A.", "play_type": "strikeout"},
+        {"batter": "A. Henry Smith", "play_type": "single"},
+        {"batter": "SMITH", "play_type": "double"},  # either one: no row gets it
+    )
+    got = batting_from_pbp(plays, players).to_dicts()
+    assert [(r["name"], r["ab"], r["h"], r["2b"]) for r in got] == [("Al Henry Smith", 2, 1, 0)]
