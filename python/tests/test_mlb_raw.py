@@ -437,19 +437,20 @@ def test_plays_carry_the_feeds_game_type():
 
 
 def test_ball_strike_challenges_land_on_the_challenged_pitch():
-    """A challenge of an at-bat's last pitch is on the PLAY, not the pitch, and can
-    sit behind another review (game 822717, at-bat 67). Records are the feed's own."""
+    """A challenge of an at-bat's last pitch is usually on the PLAY, and can sit
+    behind another review (game 822717, at-bat 67). In 11 of 2026's it is on that
+    pitch itself, once beside another review of the play (823788, at-bat 3)."""
     def review(kind, team, overturned, player=None, more=None):
         r = {"isOverturned": overturned, "inProgress": False, "reviewType": kind, "challengeTeamId": team}
         return r | ({"player": {"id": player}} if player else {}) | ({"additionalReviews": more} if more else {})
 
-    def challenges(play_review, second_pitch_review=None):
+    def challenges(play_review, pitch_review=None, on=2):
         payload = _feed_payload()
         play = payload["liveData"]["plays"]["allPlays"][0]
         pitch, visit = play["playEvents"]
         play["playEvents"] = [pitch | {"pitchNumber": n} for n in (1, 2, 3)] + [visit]
-        if second_pitch_review:
-            play["playEvents"][1]["reviewDetails"] = second_pitch_review
+        if pitch_review:
+            play["playEvents"][on - 1]["reviewDetails"] = pitch_review
         if play_review:
             play["reviewDetails"] = play_review
         _, pitches, _ = parse.parse_bundle(payload)
@@ -462,6 +463,7 @@ def test_ball_strike_challenges_land_on_the_challenged_pitch():
     assert challenges(None) == [none] * 3
     assert challenges(None, upheld) == [none, (121, 543760, False), none]
     assert challenges(behind_another, upheld) == [none, (121, 543760, False), (120, 660688, True)]
+    assert challenges(review("MA", 120, True), upheld, on=3) == [none, none, (121, 543760, False)]
     assert challenges(review("MA", 120, True)) == [none] * 3, "other replay reviews are not challenges"
 
 

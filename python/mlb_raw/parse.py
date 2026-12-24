@@ -62,8 +62,8 @@ PITCH_SCHEMA = {
     "px": _F, "pz": _F, "sz_top": _F, "sz_bot": _F,
     "launch_speed": _F, "launch_angle": _F, "total_distance": _F,
     "trajectory": _S, "hardness": _S,
-    # Ball-strike (ABS) challenge of this pitch; all three are null when nobody
-    # challenged it. The feed has them from 2026. call_code is the call AFTER it.
+    # Ball-strike (ABS) challenge of this pitch; all three are null when the feed
+    # records none. It has them from 2026. call_code is the call AFTER it.
     "abs_challenge_team_id": _I, "abs_challenge_player_id": _I, "abs_challenge_overturned": _B,
 }
 OFFICIAL_SCHEMA = {
@@ -163,7 +163,7 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
             })
         pitch_events = [e for e in p.get("playEvents") or [] if e.get("isPitch")]
         for e in pitch_events:
-            # A challenge of the at-bat's last pitch is recorded on the play.
+            # A challenge of the at-bat's last pitch is usually on the play, not the pitch.
             abs_ch = _abs_challenge(e) or (_abs_challenge(p) if e is pitch_events[-1] else {})
             det, cnt = e.get("details") or {}, e.get("count") or {}
             pd, co = e.get("pitchData") or {}, (e.get("pitchData") or {}).get("coordinates") or {}
