@@ -43,6 +43,7 @@ PLAY_SCHEMA = {
     # floor. This is a FACT, not a reconstruction -- deriving it from
     # runner movements is an approximation of data already in the payload.
     "post_on_first_id": _I, "post_on_second_id": _I, "post_on_third_id": _I,
+    "game_type": _S,  # R regular season; F, D, L, W postseason; S, E, A only if captured
 }
 RUNNER_SCHEMA = {
     "game_pk": _I, "at_bat_index": _I, "runner_id": _I,
@@ -103,6 +104,7 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
     state downstream where it can be corrected without a re-parse.
     """
     game_pk = _iid(payload.get("gamePk"))
+    game_type = ((payload.get("gameData") or {}).get("game") or {}).get("type")
     plays_out, pitches_out, runners_out = [], [], []
     for p in ((payload.get("liveData") or {}).get("plays") or {}).get("allPlays") or []:
         about, res, ma = p.get("about") or {}, p.get("result") or {}, p.get("matchup") or {}
@@ -132,6 +134,7 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
                 "post_on_first_id": _iid((ma.get("postOnFirst") or {}).get("id")),
                 "post_on_second_id": _iid((ma.get("postOnSecond") or {}).get("id")),
                 "post_on_third_id": _iid((ma.get("postOnThird") or {}).get("id")),
+                "game_type": game_type,
             }
         )
         for r in p.get("runners") or []:

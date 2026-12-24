@@ -56,11 +56,13 @@ def to_sdv_py(plays: pl.DataFrame) -> pl.DataFrame:
 
 def regular_season_only(plays: pl.DataFrame, root: pathlib.Path, season: int) -> pl.DataFrame:
     """Trim to gameType R, the scope the published mlb_game_state card states."""
-    sched = root / "mlb" / "schedule" / f"{season}.parquet"
-    if not sched.exists():
-        return plays
-    types = pl.read_parquet(sched).select(["game_pk", "game_type"]).unique()
-    return plays.join(types, on="game_pk").filter(pl.col("game_type") == "R").drop("game_type")
+    if "game_type" not in plays.columns:  # a season parsed before the plays carried it
+        sched = root / "mlb" / "schedule" / f"{season}.parquet"
+        if not sched.exists():
+            return plays
+        types = pl.read_parquet(sched).select(["game_pk", "game_type"]).unique()
+        plays = plays.join(types, on="game_pk")
+    return plays.filter(pl.col("game_type") == "R").drop("game_type")
 
 
 def build_season(root: pathlib.Path, season: int, *, regular_only: bool = True) -> pl.DataFrame:
