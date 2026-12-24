@@ -41,7 +41,7 @@ PLAY_SCHEMA = {
     # floor. This is a FACT, not a reconstruction -- deriving it from
     # runner movements is an approximation of data already in the payload.
     "post_on_first_id": _I, "post_on_second_id": _I, "post_on_third_id": _I,
-    "game_type": _S,  # R regular season; F, D, L, W postseason
+    "game_type": _S,  # R regular season; F, D, L, W postseason; S, E, A only if captured
 }
 RUNNER_SCHEMA = {
     "game_pk": _I, "at_bat_index": _I, "runner_id": _I,
