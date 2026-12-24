@@ -441,18 +441,40 @@ def test_recaptured_season_without_an_id_map_matches_legacy_games_by_play_text(
     legacy(4400004, "05/29/2015", third)  # saved twice by the old pipeline only
     legacy(4400005, "05/29/2015", [t.replace(";", "3a") for t in third])
     legacy(4400006, "05/29/2015", first[:9])  # too few texts to decide
+    # saved by the old pipeline under a contest id and again without one; the two copies
+    # share 8 of 20 texts, near the lowest share measured on real twins (41%)
+    fourth = [f"Batter{i} lined into double play ss to 2b to 1b." for i in range(20)]
+    fifth = [f"Batter{i} reached on a throwing error by the catcher." for i in range(12)]
+    with_cid = _with_plays(_legacy_payload(4300001), fourth)
+    _write_payload(tree, with_cid | {"contest_id": 4300001, "game_date": "05/29/2015"})
+    legacy(4400007, "05/29/2015", fourth[:8] + fifth)
     base = tmp_path / "out"
     assert _build(base, tree, LEGACY_SEASON, dataset="games") == 0
     games = pl.read_parquet(
         base / f"ncaa/games/parquet/ncaa_baseball_games_{LEGACY_SEASON}.parquet"
     )
     assert sorted(games["game_key"].to_list()) == [
+        "4300001",
         "4400002",
         "4400003",
         "4400004",
         "4400006",
         "7100001",
     ]
+
+
+def test_box_score_pages_saved_as_games_are_skipped(tree: Path, tmp_path: Path) -> None:
+    from ncaa_baseball_data_build import builders
+
+    page = _with_plays(_legacy_payload(4400009), ["Player", "Vogt, Jake, cf", "Opdahl, Jon, 2b"])
+    page["teams"] = [
+        {**page["teams"][0], "team": "Hitting"},
+        {**page["teams"][1], "team": None},
+    ]
+    _write_payload(tree, page)
+    _write_payload(tree, _legacy_payload(4400010))
+    keys = [p["game_key"] for p in builders.iter_payloads(tree, LEGACY_SEASON, None)]
+    assert "4400009" not in keys and "4400010" in keys
 
 
 def test_qa_row_text_runs_split_stale_score_column_from_missing_plays() -> None:

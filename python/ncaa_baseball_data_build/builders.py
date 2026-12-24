@@ -147,10 +147,20 @@ def _same_game(a: "frozenset[str]", b: "frozenset[str]") -> bool:
 
     Measured on every same-day pair of 2023: one game saved twice shares 41% or more, two
     different games share under 25%. Fewer than 10 texts decide nothing. A game whose two
-    copies write names differently ("Anthony Mata", "A Mata") is not caught; 2023 has one.
+    copies write names differently ("Anthony Mata", "A Mata") is not caught: 2023 has two,
+    g5413714 and g5412128, and the copies of the second are also dated a day apart.
     """
     fewer = min(len(a), len(b))
     return fewer >= 10 and len(a & b) * 3 >= fewer
+
+
+def _is_box_page(payload: "dict[str, Any]") -> bool:
+    """A legacy payload scraped from a box score: its rows are player names, not plays.
+
+    The R pipeline read the table's "Hitting" heading as the away team and found no home
+    team. 2017-2023 have 125 of these, and none holds a play.
+    """
+    return [t.get("team") for t in payload.get("teams") or []] == ["Hitting", None]
 
 
 def iter_payloads(
@@ -206,6 +216,8 @@ def iter_payloads(
             continue
         cid = payload.get("contest_id")
         if str(payload.get("source", "")).startswith("legacy"):
+            if _is_box_page(payload):
+                continue
             if cid is None:
                 gid = _int(payload.get("game_pbp_id"))
                 cid = legacy_ids.get(gid) if gid is not None else None
