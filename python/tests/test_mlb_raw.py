@@ -436,6 +436,35 @@ def test_plays_carry_the_feeds_game_type():
     assert parse.parse_bundle(payload)[0][0]["game_type"] is None
 
 
+def test_ball_strike_challenges_land_on_the_challenged_pitch():
+    """A challenge of an at-bat's last pitch is on the PLAY, not the pitch, and can
+    sit behind another review (game 822717, at-bat 67). Records are the feed's own."""
+    def review(kind, team, overturned, player=None, more=None):
+        r = {"isOverturned": overturned, "inProgress": False, "reviewType": kind, "challengeTeamId": team}
+        return r | ({"player": {"id": player}} if player else {}) | ({"additionalReviews": more} if more else {})
+
+    def challenges(play_review, second_pitch_review=None):
+        payload = _feed_payload()
+        play = payload["liveData"]["plays"]["allPlays"][0]
+        pitch, visit = play["playEvents"]
+        play["playEvents"] = [pitch | {"pitchNumber": n} for n in (1, 2, 3)] + [visit]
+        if second_pitch_review:
+            play["playEvents"][1]["reviewDetails"] = second_pitch_review
+        if play_review:
+            play["reviewDetails"] = play_review
+        _, pitches, _ = parse.parse_bundle(payload)
+        assert set(pitches[0]) == set(parse.PITCH_SCHEMA)
+        return [tuple(p[f"abs_challenge_{c}"] for c in ("team_id", "player_id", "overturned")) for p in pitches]
+
+    none = (None, None, None)
+    upheld = review("MJ", 121, False, 543760)
+    behind_another = review("MA", 120, True, more=[review("MJ", 120, True, 660688)])
+    assert challenges(None) == [none] * 3
+    assert challenges(None, upheld) == [none, (121, 543760, False), none]
+    assert challenges(behind_another, upheld) == [none, (121, 543760, False), (120, 660688, True)]
+    assert challenges(review("MA", 120, True)) == [none] * 3, "other replay reviews are not challenges"
+
+
 @pytest.mark.parametrize("carried", [True, False])
 def test_regular_season_filter_works_with_and_without_the_column(tmp_path, carried):
     from mlb_raw import base_state
