@@ -58,7 +58,10 @@ SUFFIX = r"(jr|sr|ii|iii|iv)\.?$"
 
 def _fold(name: pl.Expr) -> pl.Expr:
     name = name.cast(pl.String).str.normalize("NFKD").str.replace_all(r"\p{M}", "")
-    return name.str.to_lowercase().str.strip_chars().str.replace(r"[\s,]+" + SUFFIX, "")
+    name = name.str.to_lowercase().str.strip_chars()
+    # Some 2021 pages write Ellison Hanna II as "II,E Hanna".
+    name = name.str.replace(r"^(?:jr|sr|ii|iii|iv)\.?\s*,\s*", "")
+    return name.str.replace(r"[\s,]+" + SUFFIX, "")
 
 
 def _last_words(name: pl.Expr) -> pl.Expr:

@@ -16,6 +16,7 @@ from ncaa_baseball_data_build.batting_from_pbp import SEASONS, batting_from_pbp,
         ("LEONARD", "leonard", None),
         ("C.Den Beste", "beste", "c"),
         ("Núñez, José", "nunez", "j"),
+        ("II,E Hanna", "hanna", "e"),
     ],
 )
 def test_names(wrote, last, first):
