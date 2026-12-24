@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -111,7 +112,8 @@ def _legacy_contest_map(root: Path, season: int) -> "dict[int, str]":
 
     Legacy payloads carry ``game_pbp_id`` but no ``contest_id`` (2017-2022); this is
     how a re-captured game is recognised as the same game. Empty when the frame or
-    either column is missing (2023's legacy keys already are contest ids).
+    either column is missing. 2023 has no such map: 82 of its legacy keys are
+    contest ids, the rest are ``g<game_pbp_id>`` and are matched by ``_same_game``.
     """
     f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
     if not f.is_file():
@@ -124,6 +126,41 @@ def _legacy_contest_map(root: Path, season: int) -> "dict[int, str]":
         pl.col("contest_id").cast(pl.Int64, strict=False),
     ).drop_nulls()
     return {gid: str(cid) for gid, cid in frame.iter_rows()}
+
+
+def _play_texts(payload: "dict[str, Any]") -> "frozenset[str]":
+    """A game's longer play texts, letters and digits only.
+
+    Pitch counts such as ``(3-2 KBBFFB)`` go, because some copies lack them, and so does
+    ``3a``, which is how some copies saved a semicolon.
+    """
+    texts = (str(p.get("description") or "") for p in payload.get("pbp") or [])
+    return frozenset(
+        re.sub(r"[^a-z0-9]", "", re.sub(r"\([^)]*\)|3a", " ", t.lower()))
+        for t in texts
+        if len(t) > 25
+    )
+
+
+def _same_game(a: "frozenset[str]", b: "frozenset[str]") -> bool:
+    """Whether two same-day payloads hold one game: they share a third of their play texts.
+
+    Measured on every same-day pair of 2023: one game saved twice shares 41% or more, two
+    different games share under 25%. Fewer than 10 texts decide nothing. A game whose two
+    copies write names differently ("Anthony Mata", "A Mata") is not caught: 2023 has two,
+    g5413714 and g5412128, and the copies of the second are also dated a day apart.
+    """
+    fewer = min(len(a), len(b))
+    return fewer >= 10 and len(a & b) * 3 >= fewer
+
+
+def _is_box_page(payload: "dict[str, Any]") -> bool:
+    """A legacy payload scraped from a box score: its rows are table cells, not plays.
+
+    The R pipeline read the table's "Hitting" heading as the away team and found no home
+    team. 2017-2023 have 125 of these, and none holds a play.
+    """
+    return [t.get("team") for t in payload.get("teams") or []] == ["Hitting", None]
 
 
 def iter_payloads(
@@ -146,7 +183,9 @@ def iter_payloads(
     game was actually released in this sweep (the same game twice otherwise); every
     other legacy game (D-II/III, a bundle whose parse failed, anything the re-scrape
     missed) is kept as already released. Candidates are decided after the sweep, so
-    only their paths are held, never the payloads.
+    only their paths are held, never the payloads. In a season with no id map (2023) a
+    legacy payload without a contest id is compared by play text with that day's other games.
+    A legacy payload that is really a box-score page (``_is_box_page``) is always dropped.
     """
     recaptured = recaptured_contests(root, season)
     if keep_contests is not None:
@@ -154,11 +193,23 @@ def iter_payloads(
     legacy_ids = _legacy_contest_map(root, season) if recaptured else {}
     if recaptured and not legacy_ids and season < 2023:
         log.warning(
-            "season %s re-captured but no legacy game_pbp_id -> contest_id map: legacy twins will duplicate",
+            "season %s re-captured but no legacy game_pbp_id -> contest_id map: matching by play text",
             season,
         )
     released: "set[str]" = set()
     deferred: "list[tuple[Path, str]]" = []
+    by_text = bool(recaptured) and not legacy_ids
+    unmapped: "list[Path]" = []
+    day_texts: "dict[str, list[frozenset[str]]]" = {}  # game day -> play texts of games yielded
+
+    def is_new(payload: "dict[str, Any]") -> bool:
+        texts = _play_texts(payload)
+        seen = day_texts.setdefault(str(payload.get("game_date") or "")[:10], [])
+        if any(_same_game(texts, t) for t in seen):
+            return False
+        seen.append(texts)
+        return True
+
     json_dir = root / "ncaa" / "json"
     for p in sorted(json_dir.glob("*.json.gz")):
         payload = _load(p)
@@ -166,18 +217,27 @@ def iter_payloads(
             continue
         cid = payload.get("contest_id")
         if str(payload.get("source", "")).startswith("legacy"):
+            if _is_box_page(payload):
+                continue
             if cid is None:
                 gid = _int(payload.get("game_pbp_id"))
                 cid = legacy_ids.get(gid) if gid is not None else None
             if cid is not None and str(cid) in recaptured:
                 deferred.append((p, str(cid)))  # dropped only if its capture twin is released
                 continue
+            if cid is None and by_text:
+                unmapped.append(p)
+                continue
+            if by_text:
+                is_new(payload)  # record it: a payload without a contest id may repeat it
             yield payload
             continue
         if keep_contests is not None and cid is not None and str(cid) not in keep_contests:
             continue
         if cid is not None:
             released.add(str(cid))
+        if by_text:
+            is_new(payload)
         yield payload
     for p, cid in deferred:
         if cid in released:
@@ -186,6 +246,19 @@ def iter_payloads(
         if payload is not None:
             log.warning("legacy %s kept: bundle %s has no capture payload", p.name, cid)
             yield payload
+    twins = 0
+    for p in unmapped:
+        payload = _load(p)
+        if payload is None:
+            continue
+        if is_new(payload):
+            yield payload
+        else:
+            twins += 1
+    if twins:
+        log.info(
+            "season %s: %d legacy games dropped, already there under another id", season, twins
+        )
 
 
 def _load(p: Path) -> "dict[str, Any] | None":
