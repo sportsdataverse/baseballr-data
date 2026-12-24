@@ -107,7 +107,8 @@ def capture_contest(
     """Fetch + persist one contest bundle, or repair a saved one's null tabs.
 
     Returns ``"skipped"`` (already complete), ``"captured"`` (written or repaired),
-    or ``"failed"`` (fetch raised, or the pbp page was not real content).
+    or ``"failed"`` (fetch raised, the pbp page was not real content, or none of a
+    saved bundle's missing tabs came: the file is left as it was).
 
     ``pbp_settled`` (a past season): this contest's page shell without inning tables
     is final -- stats.ncaa.org never got pbp for the game -- so it is kept, not
@@ -117,6 +118,7 @@ def capture_contest(
     """
     path = bundle_path(contest_id, out_dir)
     bundle = _load_bundle(path)
+    saved = bundle is not None
     if bundle is None:
         try:
             pbp = fetch_fn(f"contests/{contest_id}/play_by_play")
@@ -135,6 +137,8 @@ def capture_contest(
             bundle[tab] = None
         if tab == _UMPIRES_TAB and not _is_whole(bundle[tab]):
             bundle[tab] = None
+    if saved and all(bundle[tab] is None for tab in todo):
+        return "failed"  # an outage must trip the breaker, not rewrite every saved game
     bundle["captured_at"] = datetime.now(timezone.utc).isoformat()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")  # atomic: a kill never leaves a half-written bundle

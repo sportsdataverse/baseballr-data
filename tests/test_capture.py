@@ -120,6 +120,21 @@ def test_umpires_are_added_to_a_saved_bundle_only_when_asked_for(tmp_path: Path)
     assert capture_contest(fetch, "6357953", tmp_path, umpires=True) == "skipped"
 
 
+def test_outage_leaves_saved_bundles_alone_and_trips_the_breaker(tmp_path: Path) -> None:
+    ids = [str(6357953 + i) for i in range(30)]
+    for i in ids:
+        capture_contest(lambda p, i=i: _with_umpires([])(p).replace("6357953", i), i, tmp_path)
+    before = {i: bundle_path(i, tmp_path).read_bytes() for i in ids}
+    assert not any(is_captured(i, tmp_path, umpires=True) for i in ids)
+
+    def down(path: str) -> str:
+        raise RuntimeError("503")
+
+    with pytest.raises(RuntimeError):
+        capture_season(ids, down, tmp_path, umpires=True)
+    assert {i: bundle_path(i, tmp_path).read_bytes() for i in ids} == before
+
+
 def test_game_without_an_umpires_tab_is_complete(tmp_path: Path) -> None:
     calls: "list[str]" = []
     capture_season(["6357953"], _with_umpires(calls, linked=False), tmp_path, umpires=True)
