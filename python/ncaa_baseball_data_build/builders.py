@@ -155,7 +155,7 @@ def _same_game(a: "frozenset[str]", b: "frozenset[str]") -> bool:
 
 
 def _is_box_page(payload: "dict[str, Any]") -> bool:
-    """A legacy payload scraped from a box score: its rows are player names, not plays.
+    """A legacy payload scraped from a box score: its rows are table cells, not plays.
 
     The R pipeline read the table's "Hitting" heading as the away team and found no home
     team. 2017-2023 have 125 of these, and none holds a play.
@@ -185,6 +185,7 @@ def iter_payloads(
     missed) is kept as already released. Candidates are decided after the sweep, so
     only their paths are held, never the payloads. In a season with no id map (2023) a
     legacy payload without a contest id is compared by play text with that day's other games.
+    A legacy payload that is really a box-score page (``_is_box_page``) is always dropped.
     """
     recaptured = recaptured_contests(root, season)
     if keep_contests is not None:
