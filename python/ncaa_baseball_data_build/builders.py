@@ -112,7 +112,7 @@ def _legacy_contest_map(root: Path, season: int) -> "dict[int, str]":
 
     Legacy payloads carry ``game_pbp_id`` but no ``contest_id`` (2017-2022); this is
     how a re-captured game is recognised as the same game. Empty when the frame or
-    either column is missing. 2023 has no such map: about 2,000 of its legacy keys are
+    either column is missing. 2023 has no such map: 82 of its legacy keys are
     contest ids, the rest are ``g<game_pbp_id>`` and are matched by ``_same_game``.
     """
     f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
@@ -129,19 +129,28 @@ def _legacy_contest_map(root: Path, season: int) -> "dict[int, str]":
 
 
 def _play_texts(payload: "dict[str, Any]") -> "frozenset[str]":
-    """A game's longer play texts, letters and digits only: both eras saved the same NCAA page."""
+    """A game's longer play texts, letters and digits only.
+
+    Pitch counts such as ``(3-2 KBBFFB)`` go, because some copies lack them, and so does
+    ``3a``, which is how some copies saved a semicolon.
+    """
     texts = (str(p.get("description") or "") for p in payload.get("pbp") or [])
-    return frozenset(re.sub(r"[^a-z0-9]", "", t.lower()) for t in texts if len(t) > 25)
+    return frozenset(
+        re.sub(r"[^a-z0-9]", "", re.sub(r"\([^)]*\)|3a", " ", t.lower()))
+        for t in texts
+        if len(t) > 25
+    )
 
 
 def _same_game(a: "frozenset[str]", b: "frozenset[str]") -> bool:
-    """Whether two same-day payloads hold one game: they share most of their play texts.
+    """Whether two same-day payloads hold one game: they share a third of their play texts.
 
-    Measured on 2017-2023: one game saved twice shares 82% to 100%, and two games of a
-    doubleheader share under 30%. Fewer than 10 texts decide nothing.
+    Measured on every same-day pair of 2023: one game saved twice shares 41% or more, two
+    different games share under 25%. Fewer than 10 texts decide nothing. A game whose two
+    copies write names differently ("Anthony Mata", "A Mata") is not caught; 2023 has one.
     """
     fewer = min(len(a), len(b))
-    return fewer >= 10 and len(a & b) >= 0.6 * fewer
+    return fewer >= 10 and len(a & b) * 3 >= fewer
 
 
 def iter_payloads(
@@ -165,7 +174,7 @@ def iter_payloads(
     other legacy game (D-II/III, a bundle whose parse failed, anything the re-scrape
     missed) is kept as already released. Candidates are decided after the sweep, so
     only their paths are held, never the payloads. In a season with no id map (2023) a
-    legacy payload without a contest id is compared with that day's captures by play text.
+    legacy payload without a contest id is compared by play text with that day's other games.
     """
     recaptured = recaptured_contests(root, season)
     if keep_contests is not None:
@@ -173,14 +182,23 @@ def iter_payloads(
     legacy_ids = _legacy_contest_map(root, season) if recaptured else {}
     if recaptured and not legacy_ids and season < 2023:
         log.warning(
-            "season %s re-captured but no legacy game_pbp_id -> contest_id map: legacy twins will duplicate",
+            "season %s re-captured but no legacy game_pbp_id -> contest_id map: matching by play text",
             season,
         )
     released: "set[str]" = set()
     deferred: "list[tuple[Path, str]]" = []
     by_text = bool(recaptured) and not legacy_ids
-    captured_texts: "dict[str, list[frozenset[str]]]" = {}  # game day -> its captures' play texts
     unmapped: "list[Path]" = []
+    day_texts: "dict[str, list[frozenset[str]]]" = {}  # game day -> play texts of games yielded
+
+    def is_new(payload: "dict[str, Any]") -> bool:
+        texts = _play_texts(payload)
+        seen = day_texts.setdefault(str(payload.get("game_date") or "")[:10], [])
+        if any(_same_game(texts, t) for t in seen):
+            return False
+        seen.append(texts)
+        return True
+
     json_dir = root / "ncaa" / "json"
     for p in sorted(json_dir.glob("*.json.gz")):
         payload = _load(p)
@@ -197,6 +215,8 @@ def iter_payloads(
             if cid is None and by_text:
                 unmapped.append(p)
                 continue
+            if by_text:
+                is_new(payload)  # record it: a payload without a contest id may repeat it
             yield payload
             continue
         if keep_contests is not None and cid is not None and str(cid) not in keep_contests:
@@ -204,8 +224,7 @@ def iter_payloads(
         if cid is not None:
             released.add(str(cid))
         if by_text:
-            day = str(payload.get("game_date") or "")[:10]
-            captured_texts.setdefault(day, []).append(_play_texts(payload))
+            is_new(payload)
         yield payload
     for p, cid in deferred:
         if cid in released:
@@ -219,15 +238,13 @@ def iter_payloads(
         payload = _load(p)
         if payload is None:
             continue
-        texts = _play_texts(payload)
-        day = str(payload.get("game_date") or "")[:10]
-        if any(_same_game(texts, t) for t in captured_texts.get(day, [])):
+        if is_new(payload):
+            yield payload
+        else:
             twins += 1
-            continue  # the re-scrape owns this game
-        yield payload
     if twins:
         log.info(
-            "season %s: %d legacy games dropped, re-captured under a contest id", season, twins
+            "season %s: %d legacy games dropped, already there under another id", season, twins
         )
 
 

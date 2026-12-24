@@ -425,6 +425,7 @@ def test_recaptured_season_without_an_id_map_matches_legacy_games_by_play_text(
     )
     first = [f"Batter{i} grounded out to shortstop, ss to 1b (1-{i % 3} BK)." for i in range(20)]
     second = [f"Batter{i} flied out to center field (0-{i % 3} K)." for i in range(20)]
+    third = [f"Batter{i} singled; Runner{i} advanced to third." for i in range(20)]
     cap = _with_plays(_capture_payload("7100001", 4, 6, 6), first)
     cap |= {"season": LEGACY_SEASON, "game_date": "05/29/2015 07:00 PM"}
     _write_payload(tree, cap)
@@ -433,16 +434,25 @@ def test_recaptured_season_without_an_id_map_matches_legacy_games_by_play_text(
         payload = _with_plays(_legacy_payload(pbp_id), texts)
         _write_payload(tree, payload | {"contest_id": None, "game_date": day})
 
-    # the same game: the old page spaced it differently and lacks one play
-    legacy(4400001, "05/29/2015", [t.replace(" (", "  (") for t in first[1:]])
+    # the same game: one play and the pitch counts are missing, and half the names differ
+    legacy(4400001, "05/29/2015", [t.split(" (")[0] + "." for t in first[10:]] + second[10:19])
     legacy(4400002, "05/29/2015", second + first[:4])  # the doubleheader's other game
     legacy(4400003, "05/30/2015", first)  # the same texts on another day
+    legacy(4400004, "05/29/2015", third)  # saved twice by the old pipeline only
+    legacy(4400005, "05/29/2015", [t.replace(";", "3a") for t in third])
+    legacy(4400006, "05/29/2015", first[:9])  # too few texts to decide
     base = tmp_path / "out"
     assert _build(base, tree, LEGACY_SEASON, dataset="games") == 0
     games = pl.read_parquet(
         base / f"ncaa/games/parquet/ncaa_baseball_games_{LEGACY_SEASON}.parquet"
     )
-    assert sorted(games["game_key"].to_list()) == ["4400002", "4400003", "7100001"]
+    assert sorted(games["game_key"].to_list()) == [
+        "4400002",
+        "4400003",
+        "4400004",
+        "4400006",
+        "7100001",
+    ]
 
 
 def test_qa_row_text_runs_split_stale_score_column_from_missing_plays() -> None:
