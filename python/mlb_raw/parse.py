@@ -22,6 +22,8 @@ import pathlib
 
 import polars as pl
 
+from mlb_raw.placeholders import add_is_placeholder
+
 # Explicit dtypes, never inferred. polars infers from the first N rows, and
 # spin_rate arrives as an int for some pitches and a float for others -- which
 # raised "could not append value: 2395 of type: i64" mid-season. An explicit
@@ -231,9 +233,11 @@ def parse_season(root: pathlib.Path, season: int, only: "str | None" = None) -> 
         raise FileNotFoundError(f"no bundles in {raw_dir} -- run stage 02 first")
 
     wanted = [only] if only else list(DATASETS)
-    frames: "dict[str, list]" = {k: [] for k in wanted}
-    buf: "dict[str, list]" = {k: [] for k in wanted}
-    counts = dict.fromkeys(wanted, 0)
+    # The pitches need the plays' innings, so those are kept even when only pitches are written.
+    kept = wanted if only != "pitches" else ["pbp", "pitches"]
+    frames: "dict[str, list]" = {k: [] for k in kept}
+    buf: "dict[str, list]" = {k: [] for k in kept}
+    counts = dict.fromkeys(kept, 0)
     bad = 0
 
     def flush() -> None:
@@ -249,7 +253,7 @@ def parse_season(root: pathlib.Path, season: int, only: "str | None" = None) -> 
             rows = {"officials": parse_officials(payload)}
             if only != "officials":
                 rows["pbp"], rows["pitches"], rows["runners"] = parse_bundle(payload)
-            for k in wanted:
+            for k in kept:
                 buf[k].extend(rows[k])
         except Exception as exc:  # noqa: BLE001 - a corrupt bundle must be named, not silent
             bad += 1
@@ -269,11 +273,13 @@ def parse_season(root: pathlib.Path, season: int, only: "str | None" = None) -> 
         # An empty list would make concat raise; a season with zero runner rows
         # must still write a schema-carrying file so the corpus stays stackable.
         df = pl.concat(frames[k]) if frames[k] else pl.DataFrame([], schema=schema)
+        if k == "pitches":  # needs whole games, so it runs after the bundles are joined
+            df = add_is_placeholder(df, season, pl.concat(frames["pbp"]))
         df.write_parquet(out / f"{stem}_{season}.parquet")
 
     return {
         "games": len(files),
-        **{("plays" if k == "pbp" else k): n for k, n in counts.items()},
+        **{("plays" if k == "pbp" else k): counts[k] for k in wanted},
         "unparsed": bad,
     }
 

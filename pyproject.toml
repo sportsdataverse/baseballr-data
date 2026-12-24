@@ -45,7 +45,7 @@ docs = [
 sportsdataverse = { git = "https://github.com/sportsdataverse/sportsdataverse-py", branch = "main" }
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "python/tests"]
 pythonpath = ["python"]
 
 [tool.ruff]
