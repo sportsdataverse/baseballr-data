@@ -190,6 +190,7 @@ _CARD_META = {
         "gates": {
             "oaa_full_season_pearson_live": 0.55,
             "framing_full_season_pearson_live": 0.40,
+            "framing_regular_season_total_max_abs": 1e-6,
             "throwing_attempts_pearson_min": 0.95,
             "throwing_attempt_total_relative_error_max": 0.10,
             "throwing_runs_pearson_min": 0.70,
@@ -203,10 +204,14 @@ _CARD_META = {
         },
         "notes": [
             "Observed full-season 2024 Pearson vs Savant: OAA 0.607 (272 fielders),"
-            " framing 0.884 (58 catchers). Until 2026-12-16 this card said 0.468 for"
+            " framing 0.945 (58 catchers). Until 2026-12-16 this card said 0.468 for"
             " framing and called it feature-capped: that oracle file held partial"
             " 2026 data, not 2024. OAA still lacks fielder start coordinates. The"
             " framing gate above predates the correction.",
+            "Framing is centered on the league: each regular season's catchers add up"
+            " to zero, and a postseason table is measured against its regular season."
+            " Tables built before 2026-12-25 were not centered: their league totals"
+            " ran from -246 to -376 runs, about 7 runs for a full-time catcher.",
             "mlb_oaa_direction splits each fielder-position into in/back/lateral."
             " Savant splits directional OAA against tracked fielder START"
             " coordinates, which the public feed lacks, so the position's own"

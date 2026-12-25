@@ -656,6 +656,26 @@ def age_join(xstats: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: A regular season's league framing totals (runs and strikes) are 0 up to float error.
+FRAMING_TOTAL_TOL = 1e-6
+
+
+def check_framing_centered(framing: pl.DataFrame, season: int) -> None:
+    """Refuse a regular season's catcher framing table whose league total is not zero.
+
+    Framing is runs above the average receiver, so each ``abs_era``'s catchers add up to zero, as
+    Baseball Savant's do. sdv-py before 0a8cec7b left the league at -322 runs in 2024, about 7 for
+    a full-time catcher. A postseason table is centered on its regular season and need not add up.
+    """
+    totals = framing.group_by("abs_era").agg(pl.col("framing_runs", "strikes_gained").sum())
+    for era, runs, strikes in totals.iter_rows():
+        if not (abs(runs) <= FRAMING_TOTAL_TOL and abs(strikes) <= FRAMING_TOTAL_TOL):
+            raise ValueError(
+                f"{season}: league framing totals {runs:.6f} runs and {strikes:.6f} strikes"
+                f" (abs_era={era}), not 0"
+            )
+
+
 def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
     """OAA, catcher framing and throwing, using one shared pitch cache.
 
@@ -693,6 +713,7 @@ def compute_fielding(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
         out[f"mlb_catcher_framing{suffix}"] = mlb_catcher_framing(
             pitches, season_type=season_type
         ).with_columns(season_col)
+    check_framing_centered(out["mlb_catcher_framing"], season)
     return drop_empty_postseason(out, season)
 
 
