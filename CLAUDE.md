@@ -288,7 +288,9 @@ root project); tests from the root: `uv run pytest` (testpaths/pythonpath -> `py
   --seasons 2015:2025`. Cron: `.github/workflows/mlb_models_cron.yml` (daily Apr–Oct;
   commits the tree with the load-bearing `MLB Models update (Start: Y End: Y)` subject).
   The three Savant tags share one cached per-season pull (`SDV_MLB_STATCAST_CACHE`,
-  ~55 min/season); statsapi pacing via `SDV_MLB_STATSAPI_SLEEP`. Each Savant stem is
+  ~55 min/season live); statsapi pacing via `SDV_MLB_STATSAPI_SLEEP`. With `SDV_MLB_RAW_ROOT` set to a
+  baseballr-mlb-raw checkout's `mlb/raw`, finished seasons are read from its files instead
+  (`raw_store.py`; the README's "MLB raw capture" has the sparse clone). Each Savant stem is
   built per season type from Savant's `game_type` (sdv-py `season_type=`): `{stem}_{season}`
   holds regular-season games only (`R`), and once the pull holds postseason games
   (`F`/`D`/`L`/`W`) a `{stem}_postseason_{season}` beside it, scored against the

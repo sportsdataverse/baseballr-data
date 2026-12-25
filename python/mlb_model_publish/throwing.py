@@ -11,6 +11,7 @@ from pathlib import Path
 import polars as pl
 
 from .builders import REPO_TREE
+from .raw_store import stored_feed_path
 
 
 def _is_final(feed: dict) -> bool:
@@ -18,9 +19,11 @@ def _is_final(feed: dict) -> bool:
 
 
 def _feeds(games, season: int, root: Path | None):
-    """Use stored feeds. An explicit root is strictly offline, including for missing games."""
+    """Stored feeds, the raw store's first. An explicit root is strictly offline, missing games included."""
     for pk in games:
         path = (root if root is not None else REPO_TREE / "raw") / str(season) / f"{pk}.json.gz"
+        if root is None:
+            path = stored_feed_path(season, pk) or path
         feed = {}
         if path.is_file() or root is not None:
             with gzip.open(path, "rt", encoding="utf-8") as f:

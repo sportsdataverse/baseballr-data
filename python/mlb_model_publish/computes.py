@@ -29,7 +29,8 @@ def load_season_pitches(season: int, *, cache_dir=None) -> pl.DataFrame:
 
     Uses ``pull_statcast_season`` (the helper the hitting models were fit
     under) so the published tables see the same data conventions as their
-    oracle gates.
+    oracle gates. With ``SDV_MLB_RAW_ROOT`` set, a finished season comes from
+    the raw store instead (:mod:`mlb_model_publish.raw_store`).
     """
     cache = Path(cache_dir) if cache_dir else _cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
@@ -38,7 +39,11 @@ def load_season_pitches(season: int, *, cache_dir=None) -> pl.DataFrame:
         return pl.read_parquet(f)
     from sportsdataverse.mlb.mlb_hitting_constants import pull_statcast_season
 
-    pitches = pull_statcast_season(season)
+    from .raw_store import season_pitches
+
+    pitches = season_pitches(season)
+    if pitches is None:
+        pitches = pull_statcast_season(season)
     assert isinstance(pitches, pl.DataFrame)
     if pitches.height > 0:
         pitches.write_parquet(f)
@@ -90,12 +95,20 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
 
     ``scheduled_innings`` is each game's scheduled length from the same schedule
     response (7 for the doubleheaders of 2020 and 2021); the pbp does not carry it.
+    With ``SDV_MLB_RAW_ROOT`` set, a finished season comes from the raw store
+    instead (:mod:`mlb_model_publish.raw_store`).
     """
     cache = Path(cache_dir) if cache_dir else _pbp_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
     f = cache / f"statsapi_pbp_{season}.parquet"
     if f.exists():
         return pl.read_parquet(f)
+    from .raw_store import season_pbp
+
+    stored = season_pbp(season)
+    if stored is not None:
+        stored.write_parquet(f)
+        return stored
     from sportsdataverse.mlb.mlb_api_extra import mlb_schedule
     from sportsdataverse.mlb.mlb_game_state_constants import collect_statsapi_pbp
 
