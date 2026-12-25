@@ -163,6 +163,18 @@ def _is_box_page(payload: "dict[str, Any]") -> bool:
     return [t.get("team") for t in payload.get("teams") or []] == ["Hitting", None]
 
 
+def _has_plays(payload: "dict[str, Any]") -> bool:
+    """Whether any row has play text. 87 legacy copies hold one empty row and nothing else."""
+    return any(str(r.get("description") or "").strip() for r in payload.get("pbp") or [])
+
+
+def _legacy_id(payload: "dict[str, Any]") -> "int | None":
+    """A legacy payload's ``game_pbp_id``, or the same id read from its ``g<id>`` key when the rows lost it."""
+    gid = _int(payload.get("game_pbp_id"))
+    key = str(payload.get("game_key") or "")
+    return _int(key[1:]) if gid is None and key.startswith("g") else gid
+
+
 def iter_payloads(
     root: Path,
     season: int,
@@ -186,11 +198,18 @@ def iter_payloads(
     only their paths are held, never the payloads. In a season with no id map (2023) a
     legacy payload without a contest id is compared by play text with that day's other games.
     A legacy payload that is really a box-score page (``_is_box_page``) is always dropped.
+
+    A capture without plays never hides a legacy copy that has them: it is yielded with its own
+    box score and the legacy plays (``pbp_source`` says so). 2019 has 11 of these.
+
+    A legacy payload with plays but no season belongs to the season whose schedule lists its
+    id: 36 games of 2018-2022, and the schedule's teams are the plays' teams in all of them.
     """
     recaptured = recaptured_contests(root, season)
     if keep_contests is not None:
         recaptured &= keep_contests
-    legacy_ids = _legacy_contest_map(root, season) if recaptured else {}
+    legacy_ids = _legacy_contest_map(root, season)
+    legacy_of = {cid: gid for gid, cid in legacy_ids.items()}
     if recaptured and not legacy_ids and season < 2023:
         log.warning(
             "season %s re-captured but no legacy game_pbp_id -> contest_id map: matching by play text",
@@ -213,15 +232,24 @@ def iter_payloads(
     json_dir = root / "ncaa" / "json"
     for p in sorted(json_dir.glob("*.json.gz")):
         payload = _load(p)
-        if payload is None or payload.get("season") != season:
+        if payload is None:
+            continue
+        legacy = str(payload.get("source", "")).startswith("legacy")
+        if (
+            legacy
+            and payload.get("season") is None
+            and _legacy_id(payload) in legacy_ids
+            and _has_plays(payload)
+        ):
+            payload["season"] = season
+        if payload.get("season") != season:
             continue
         cid = payload.get("contest_id")
-        if str(payload.get("source", "")).startswith("legacy"):
+        if legacy:
             if _is_box_page(payload):
                 continue
             if cid is None:
-                gid = _int(payload.get("game_pbp_id"))
-                cid = legacy_ids.get(gid) if gid is not None else None
+                cid = legacy_ids.get(_legacy_id(payload))
             if cid is not None and str(cid) in recaptured:
                 deferred.append((p, str(cid)))  # dropped only if its capture twin is released
                 continue
@@ -236,6 +264,13 @@ def iter_payloads(
             continue
         if cid is not None:
             released.add(str(cid))
+            old = json_dir / f"g{legacy_of.get(str(cid))}.json.gz"
+            if not _has_plays(payload) and old.is_file():
+                copy = _load(old)
+                if copy is not None and _has_plays(copy) and not _is_box_page(copy):
+                    log.warning("capture %s has no plays: using those of %s", cid, old.name)
+                    payload["pbp"] = [{**r, "contest_id": str(cid)} for r in copy["pbp"]]
+                    payload["pbp_source"] = copy.get("source")
         if by_text:
             is_new(payload)
         yield payload
@@ -510,7 +545,8 @@ def build_season(
         ):
             df = _frame(payload.get(name) or [], schema)
             if df.height:
-                acc[name].append(_stamp(df, payload))
+                source = payload.get(f"{name}_source") or payload.get("source")
+                acc[name].append(_stamp(df, payload | {"source": source}))
         acc["player_stats"].extend(_cat_frames(payload.get("player_stats"), payload))
         acc["situational_stats"].extend(_cat_frames(payload.get("situational_stats"), payload))
         games.append(_game_row(payload))

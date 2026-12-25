@@ -396,6 +396,74 @@ def test_recaptured_bundle_without_a_capture_payload_keeps_the_legacy_game(
     assert sorted(games["game_key"].to_list()) == ["4400001", "4400002"]  # legacy twin kept
 
 
+def _frames(tree: Path) -> "dict[str, pl.DataFrame]":
+    from ncaa_baseball_data_build import builders
+
+    return builders.build_season(LEGACY_SEASON, tree)
+
+
+def test_a_capture_without_plays_takes_them_from_the_legacy_copy(tree: Path) -> None:
+    _recaptured_tree(tree)
+    blank = _capture_payload("7100001", 4, 6, 6) | {"season": LEGACY_SEASON, "pbp": []}
+    _write_payload(tree, blank)
+    legacy = _with_plays(_legacy_payload(4400001), ["Smith singled.", "Jones walked."])
+    _write_payload(tree, legacy | {"game_key": "g4400001"})
+    out = _frames(tree)
+    game = out["pbp"].filter(pl.col("game_key") == "7100001")
+    assert game["description"].to_list() == ["Smith singled.", "Jones walked."]
+    assert game["contest_id"].unique().to_list() == ["7100001"]
+    assert game["source"].unique().to_list() == ["legacy_r"]
+    # one game, one id: the box score is still the capture's, and the legacy copy adds no second game
+    assert out["linescore"].filter(pl.col("game_key") == "7100001")[
+        "source"
+    ].unique().to_list() == ["capture"]
+    assert "g4400001" not in out["games"]["game_key"].to_list()
+
+
+@pytest.mark.parametrize("text", ["", None])
+def test_a_legacy_copy_without_play_text_fills_nothing(tree: Path, text: "str | None") -> None:
+    _recaptured_tree(tree)
+    _write_payload(
+        tree, _capture_payload("7100001", 4, 6, 6) | {"season": LEGACY_SEASON, "pbp": []}
+    )
+    legacy = _with_plays(_legacy_payload(4400001), [text])
+    _write_payload(tree, legacy | {"game_key": "g4400001"})
+    out = _frames(tree)
+    assert "7100001" not in out["pbp"]["game_key"].to_list()
+    assert out["games"]["game_key"].to_list().count("7100001") == 1
+
+
+def test_a_capture_with_plays_keeps_its_own(tree: Path) -> None:
+    _recaptured_tree(tree)
+    legacy = _with_plays(_legacy_payload(4400001), ["Smith singled."])
+    _write_payload(tree, legacy | {"game_key": "g4400001"})
+    game = _frames(tree)["pbp"].filter(pl.col("game_key") == "7100001")
+    assert game["description"].unique().to_list() == ["B. Batter singled."]
+    assert game["source"].unique().to_list() == ["capture"]
+
+
+def test_a_legacy_game_without_a_season_takes_it_from_the_schedule(tree: Path) -> None:
+    _recaptured_tree(tree)
+
+    def lost(key: str, texts: "list[str]", gid: "int | None" = None) -> None:
+        p = _with_plays(_legacy_payload(1), texts)
+        _write_payload(tree, p | {"game_key": key, "game_pbp_id": gid, "season": None})
+
+    (tree / "ncaa/json/4400002.json.gz").unlink()
+    lost("g4400002", ["Smith singled."])  # the id only in the key, listed in the schedule
+    lost("g4400003", ["Jones walked."], 4400003)  # not in the schedule: no season can be shown
+    lost("None", ["Brown flied out."])  # no id at all
+    out = _frames(tree)
+    assert "g4400002" in out["pbp"]["game_key"].to_list()
+    assert out["games"].filter(pl.col("game_key") == "g4400002")["season"].to_list() == [
+        LEGACY_SEASON
+    ]
+    assert not {"g4400003", "None"} & set(out["games"]["game_key"])
+
+    lost("g4400002", [""])  # listed, but the stored copy holds no play
+    assert "g4400002" not in _frames(tree)["games"]["game_key"].to_list()
+
+
 def test_string_game_pbp_id_still_matches_its_recaptured_game(tree: Path, tmp_path: Path) -> None:
     _recaptured_tree(tree)
     legacy = _legacy_payload(4400001)
