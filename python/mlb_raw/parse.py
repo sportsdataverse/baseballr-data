@@ -63,7 +63,8 @@ PITCH_SCHEMA = {
     "launch_speed": _F, "launch_angle": _F, "total_distance": _F,
     "trajectory": _S, "hardness": _S,
     # Ball-strike (ABS) challenge of this pitch; all three are null when the feed
-    # records none. It has them from 2026. call_code is the call AFTER it.
+    # records none. Season and postseason games have them from 2026. call_code is
+    # the call AFTER it.
     "abs_challenge_team_id": _I, "abs_challenge_player_id": _I, "abs_challenge_overturned": _B,
 }
 OFFICIAL_SCHEMA = {
