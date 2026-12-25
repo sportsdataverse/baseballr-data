@@ -88,6 +88,10 @@ thrown away); stage 07 filters to `builders.RELEASE_DIVISIONS` when building,
 so a partially-captured division never ships as if it were complete. Widen a
 build with `--all-divisions`.
 
+**`play_number` in `ncaa_baseball_pbp` can have gaps (2019-2023).** The R-era copies of those seasons hold rows that
+are a half inning's totals ("H: 1 LOB: 1"), not plays. Stage 07 drops them (`builders.drop_inning_totals`) and every play
+keeps the number it had. Order plays by it; do not count plays with it.
+
 **2026 D-II/III games are being captured** (owner, 2026-12-21) with `--division 2` and `--division 3`, into the
 same `ncaa/raw/2026/`. That is capture only: no parse or publish of them has been approved. Stage 03 has no
 division filter, so a later `--season 2026` parse would include them (stage 07 still releases D-I only). Before any 2023

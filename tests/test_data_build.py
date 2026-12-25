@@ -617,6 +617,53 @@ def test_a_broken_running_score_is_blanked_and_nothing_else(
     assert final.select("away_final", "home_final").row(0) == (3, None)  # the schedule's stays
 
 
+def test_inning_total_rows_are_dropped_and_play_numbers_kept(tree: Path) -> None:
+    _recaptured_tree(tree)
+    text = [
+        "Smith singled.",
+        "H: 1 LOB: 1",
+        "Jones homered, RBI.",
+        " R: 1 H: 1 E: 0 LOB: 0 ",
+        "Lee walked.",
+    ]
+    _write_payload(tree, _with_plays(_legacy_payload(4400002), text))
+    game = _frames(tree)["pbp"].filter(pl.col("game_key") == "4400002")
+    kept = [(n, s) for n, s in enumerate(text, 1) if "LOB" not in s]
+    assert game.select("play_number", "description").rows() == kept
+
+
+def test_only_a_line_of_totals_is_an_inning_total() -> None:
+    from ncaa_baseball_data_build.builders import drop_inning_totals, relabel_plays
+
+    plays = [
+        "Smith singled. LOB: 1",
+        "H: 1 Smith singled.",
+        "LOB:",
+        "1",
+        "0-0",
+        "SB: 1",
+        "PH: 2",
+        "",
+        None,
+    ]
+    df = relabel_plays(
+        [_pbp_row("g1", i, 0, 0) | {"description": s} for i, s in enumerate(plays, 1)]
+    )
+    assert drop_inning_totals(df).equals(df)
+    total = relabel_plays([_pbp_row("g1", 1, 0, 0) | {"description": "H: 1 LOB: 1"}])
+    assert drop_inning_totals(total).height == 0
+    labels = {
+        "batter": "Smith",
+        "is_hit": True,
+        "is_out": True,
+        "runs_scored": 1,
+        "outs_on_play": 1,
+    }
+    for column, value in labels.items():
+        with pytest.raises(ValueError, match="labeled as a play"):
+            drop_inning_totals(total.with_columns(pl.lit(value).alias(column)))
+
+
 def test_relabel_blanks_a_broken_running_score_and_nothing_else() -> None:
     from ncaa_baseball_data_build.builders import relabel_plays, relabel_season
 

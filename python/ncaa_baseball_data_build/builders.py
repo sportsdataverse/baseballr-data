@@ -531,6 +531,28 @@ def relabel_plays(rows: "list[dict]") -> pl.DataFrame:
     return decompose_college_baseball_plays([{c: r.get(c) for c in PBP_BASE_COLUMNS} for r in rows])
 
 
+def drop_inning_totals(plays: pl.DataFrame) -> pl.DataFrame:
+    """Labeled plays without the rows that are a half inning's totals ("H: 1 LOB: 1"), not a play.
+
+    The R-era copies of 2019-2023 hold them. Every other row keeps its ``play_number``, so the
+    numbers of those games have gaps.
+
+    Raises:
+        ValueError: Such a row has a batter, a hit, an out or a run.
+    """
+    totals = (
+        pl.col("description").str.contains(r"^\s*(?:(?:R|H|E|LOB):\s*\d+\s*)+$").fill_null(False)
+    )
+    is_play = pl.any_horizontal(
+        pl.col("batter").is_not_null(),
+        pl.col("is_hit", "is_out", "is_scoring_play"),
+        pl.col("outs_on_play", "runs_scored", "rbi") > 0,
+    )
+    if (odd := plays.filter(totals & is_play.fill_null(False))).height:
+        raise ValueError(f"inning totals labeled as a play: {odd['description'].to_list()[:3]}")
+    return plays.filter(~totals)
+
+
 def _games_adding_up(df: pl.DataFrame) -> int:
     """Games whose runs in the play text add up to the last running score."""
     per_game = df.group_by("game_key").agg(
@@ -619,7 +641,8 @@ def build_season(
         n_payloads += 1
         _blank_broken_score(payload)
         # The stored labels are as old as the payload; publish the installed parser's.
-        payload["pbp"] = relabel_plays(payload.get("pbp") or []).to_dicts()
+        plays = relabel_plays(payload.get("pbp") or [])
+        payload["pbp"] = drop_inning_totals(plays).to_dicts()
         for name, schema in (
             ("pbp", PBP_SCHEMA),
             ("linescore", LINESCORE_SCHEMA),

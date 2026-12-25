@@ -65,6 +65,8 @@ REGISTRY: dict[str, DatasetSpec] = {
     "rosters": DatasetSpec(
         "rosters", "per-team season rosters with stats.ncaa.org player ids (2024+)"
     ),
+    # ``play_number`` has gaps in 2019-2023: rows that were a half inning's totals ("H: 1 LOB: 1")
+    # are dropped and the plays keep their numbers. Order by it, never count with it.
     "pbp": DatasetSpec("pbp", "30-col decomposed play-by-play, both eras"),
     "linescore": DatasetSpec("linescore", "per-inning linescore + game info (capture era)"),
     "team_stats": DatasetSpec("team_stats", "team box stat lines (capture era)"),
