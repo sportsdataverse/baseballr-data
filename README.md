@@ -385,7 +385,7 @@ College baseball:
 ```sh
 uv sync --all-extras --all-groups
 uv run pytest -q tests python/tests
-bash -n scripts/*.sh
+(for f in scripts/*.sh; do bash -n "$f" || exit 1; done)
 ```
 
 - Publishing needs `GH_TOKEN` locally, or the `SDV_GH_TOKEN` secret in GitHub Actions, with write access to
