@@ -20,42 +20,42 @@
     "2015": {
       "mlb_oaa": 1150,
       "mlb_oaa_direction": 2976,
+      "mlb_catcher_throwing": 99,
       "mlb_catcher_framing": 109,
       "mlb_oaa_postseason": 105,
       "mlb_oaa_direction_postseason": 240,
-      "mlb_catcher_framing_postseason": 17,
-      "mlb_catcher_throwing": 99,
-      "mlb_catcher_throwing_postseason": 15
+      "mlb_catcher_throwing_postseason": 15,
+      "mlb_catcher_framing_postseason": 17
     },
     "2016": {
       "mlb_oaa": 1248,
       "mlb_oaa_direction": 3219,
+      "mlb_catcher_throwing": 97,
       "mlb_catcher_framing": 104,
       "mlb_oaa_postseason": 115,
       "mlb_oaa_direction_postseason": 254,
-      "mlb_catcher_framing_postseason": 15,
-      "mlb_catcher_throwing": 97,
-      "mlb_catcher_throwing_postseason": 12
+      "mlb_catcher_throwing_postseason": 12,
+      "mlb_catcher_framing_postseason": 15
     },
     "2017": {
       "mlb_oaa": 1253,
       "mlb_oaa_direction": 3211,
+      "mlb_catcher_throwing": 103,
       "mlb_catcher_framing": 113,
       "mlb_oaa_postseason": 110,
       "mlb_oaa_direction_postseason": 251,
-      "mlb_catcher_framing_postseason": 20,
-      "mlb_catcher_throwing": 103,
-      "mlb_catcher_throwing_postseason": 11
+      "mlb_catcher_throwing_postseason": 11,
+      "mlb_catcher_framing_postseason": 20
     },
     "2018": {
       "mlb_oaa": 1272,
       "mlb_oaa_direction": 3270,
+      "mlb_catcher_throwing": 108,
       "mlb_catcher_framing": 117,
       "mlb_oaa_postseason": 122,
       "mlb_oaa_direction_postseason": 270,
-      "mlb_catcher_framing_postseason": 18,
-      "mlb_catcher_throwing": 108,
-      "mlb_catcher_throwing_postseason": 14
+      "mlb_catcher_throwing_postseason": 14,
+      "mlb_catcher_framing_postseason": 18
     },
     "2019": {
       "mlb_oaa": 1321,
@@ -141,6 +141,7 @@
   "gate_anchors": {
     "oaa_full_season_pearson_live": 0.55,
     "framing_full_season_pearson_live": 0.4,
+    "framing_regular_season_total_max_abs": 1e-06,
     "throwing_attempts_pearson_min": 0.95,
     "throwing_attempt_total_relative_error_max": 0.1,
     "throwing_runs_pearson_min": 0.7,
@@ -153,7 +154,8 @@
     "oaa_direction_partition_max_abs_diff": 1e-09
   },
   "notes": [
-    "Observed full-season 2024 Pearson vs Savant: OAA 0.607 (272 fielders), framing 0.884 (58 catchers). Until 2026-12-16 this card said 0.468 for framing and called it feature-capped: that oracle file held partial 2026 data, not 2024. OAA still lacks fielder start coordinates. The framing gate above predates the correction.",
+    "Observed full-season 2024 Pearson vs Savant: OAA 0.607 (272 fielders), framing 0.945 (58 catchers). Until 2026-12-16 this card said 0.468 for framing and called it feature-capped: that oracle file held partial 2026 data, not 2024. OAA still lacks fielder start coordinates. The framing gate above predates the correction.",
+    "Framing is centered on the league: each regular season's catchers add up to zero, and a postseason table is measured against its regular season. Tables built before 2026-12-25 were not centered: their league totals ran from -246 to -376 runs, about 7 runs for a full-time catcher.",
     "mlb_oaa_direction splits each fielder-position into in/back/lateral. Savant splits directional OAA against tracked fielder START coordinates, which the public feed lacks, so the position's own median landing spot stands in (documented approximation). The split re-groups the same scored balls in play rather than re-fitting, so its rows sum exactly to mlb_oaa.",
     "Catcher throwing covers the lead runner's steal of second or third on a pitch with nobody on third. A caught stealing requires catcher credit. Excludes pickoffs. throwing_runs is 0.642 times caught stealings above the regular-season league expectation by attempted base.",
     "No Savant check for 2015 or postseason. In the 2016\u20132026 regular seasons, per-catcher attempt correlations were at least 0.995 and run correlations at least 0.858. The 2023\u20132026 holdout ranged from 0.899 to 0.926 for runs. Year-over-year correlation was 0.292 over 457 pairs, versus Savant's 0.381. The full-season spread gate excludes 2020.",
