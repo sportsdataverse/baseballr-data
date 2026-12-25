@@ -163,6 +163,82 @@ def _is_box_page(payload: "dict[str, Any]") -> bool:
     return [t.get("team") for t in payload.get("teams") or []] == ["Hitting", None]
 
 
+def _has_plays(payload: "dict[str, Any]") -> bool:
+    """Whether any row has play text. 87 legacy copies hold one empty row and nothing else."""
+    return any(str(r.get("description") or "").strip() for r in payload.get("pbp") or [])
+
+
+def _legacy_id(payload: "dict[str, Any]") -> "int | None":
+    """A legacy payload's ``game_pbp_id``, or the same id read from its ``g<id>`` key when the rows lost it."""
+    gid = _int(payload.get("game_pbp_id"))
+    key = str(payload.get("game_key") or "")
+    return _int(key[1:]) if gid is None and key.startswith("g") else gid
+
+
+def _from_schedule(payload: "dict[str, Any]", root: Path, season: int) -> None:
+    """Give a legacy payload stored without season, date, teams or half innings what the schedule says.
+
+    A schedule names home and away, not who batted first, so ``inning_top_bot`` is filled only when
+    the plays agree: the away team bats first in every inning. Of the 36 games one disagrees
+    (g4573992, where the home team batted first throughout) and keeps its halves blank.
+    ``away`` is the team that batted first, as in every other legacy payload.
+    """
+    f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
+    frame = pl.read_parquet(f)
+    row = frame.filter(
+        pl.col("game_pbp_id").cast(pl.Int64, strict=False) == _legacy_id(payload)
+    ).row(0, named=True)
+    payload["season"] = season
+    payload["game_pbp_id"] = _legacy_id(payload)
+    payload["game_date"] = payload.get("game_date") or row.get("date")
+    sides = [(row.get(f"{s}_team"), _int(row.get(f"{s}_team_score"))) for s in ("away", "home")]
+    plays = payload["pbp"]
+    first: "dict[Any, Any]" = {}
+    for r in plays:
+        first.setdefault(r.get("inning"), r.get("batting"))
+    if {r.get("batting") for r in plays} != {team for team, _ in sides}:
+        log.warning("%s: the schedule's teams are not the plays' teams", payload.get("game_key"))
+        return
+    if set(first.values()) == {sides[0][0]}:
+        for r in plays:
+            r["inning_top_bot"] = "top" if r["batting"] == sides[0][0] else "bot"
+    elif set(first.values()) == {sides[1][0]}:
+        sides.reverse()
+    payload["teams"] = [
+        {"team": team, "home_away": side, "final": final, "final_source": "schedule"}
+        for side, (team, final) in zip(("away", "home"), sides)
+    ]
+
+
+def _score_counts_plays(rows: "list[dict]") -> bool:
+    """Whether the page's running score counts plays instead of runs: it rises on over half of them.
+
+    Measured on every live season: it rises on 70% or more of a broken game's plays, and on 29% or
+    less in every other game, including all 58,347 whose score ends on the schedule's final. That
+    leaves out box-score pages (up to 46%), which never get this far. Under 20 plays decide nothing.
+    """
+    totals = [
+        r["score_away"] + r["score_home"]
+        for r in rows
+        if r.get("score_away") is not None and r.get("score_home") is not None
+    ]
+    rises = sum(b > a for a, b in zip([0, *totals], totals))
+    return len(totals) >= 20 and rises * 2 > len(totals)
+
+
+def _blank_broken_score(payload: "dict[str, Any]") -> None:
+    """Null a running score that counts plays, and a final taken from it. Plays and labels stay."""
+    rows = payload.get("pbp") or []
+    if not _score_counts_plays(rows):
+        return
+    log.warning("%s: running score counts plays, blanked", payload.get("game_key"))
+    for r in rows:
+        r["score_away"] = r["score_home"] = None
+    for team in payload.get("teams") or []:
+        if team.get("final_source", "score_column") == "score_column":
+            team["final"] = None
+
+
 def iter_payloads(
     root: Path,
     season: int,
@@ -186,11 +262,18 @@ def iter_payloads(
     only their paths are held, never the payloads. In a season with no id map (2023) a
     legacy payload without a contest id is compared by play text with that day's other games.
     A legacy payload that is really a box-score page (``_is_box_page``) is always dropped.
+
+    A capture without plays never hides a legacy copy that has them: it is yielded with its own
+    box score and the legacy plays (``pbp_source`` says so). 2019 has 11 of these.
+
+    A legacy payload with plays but no season belongs to the season whose schedule lists its
+    id: 36 games of 2018-2022, and the schedule's teams are the plays' teams in all of them.
     """
     recaptured = recaptured_contests(root, season)
     if keep_contests is not None:
         recaptured &= keep_contests
-    legacy_ids = _legacy_contest_map(root, season) if recaptured else {}
+    legacy_ids = _legacy_contest_map(root, season)
+    legacy_of = {cid: gid for gid, cid in legacy_ids.items()}
     if recaptured and not legacy_ids and season < 2023:
         log.warning(
             "season %s re-captured but no legacy game_pbp_id -> contest_id map: matching by play text",
@@ -213,15 +296,24 @@ def iter_payloads(
     json_dir = root / "ncaa" / "json"
     for p in sorted(json_dir.glob("*.json.gz")):
         payload = _load(p)
-        if payload is None or payload.get("season") != season:
+        if payload is None:
+            continue
+        legacy = str(payload.get("source", "")).startswith("legacy")
+        if (
+            legacy
+            and payload.get("season") is None
+            and _legacy_id(payload) in legacy_ids
+            and _has_plays(payload)
+        ):
+            _from_schedule(payload, root, season)
+        if payload.get("season") != season:
             continue
         cid = payload.get("contest_id")
-        if str(payload.get("source", "")).startswith("legacy"):
+        if legacy:
             if _is_box_page(payload):
                 continue
             if cid is None:
-                gid = _int(payload.get("game_pbp_id"))
-                cid = legacy_ids.get(gid) if gid is not None else None
+                cid = legacy_ids.get(_legacy_id(payload))
             if cid is not None and str(cid) in recaptured:
                 deferred.append((p, str(cid)))  # dropped only if its capture twin is released
                 continue
@@ -236,6 +328,13 @@ def iter_payloads(
             continue
         if cid is not None:
             released.add(str(cid))
+            old = json_dir / f"g{legacy_of.get(str(cid))}.json.gz"
+            if str(cid) in legacy_of and not _has_plays(payload) and old.is_file():
+                copy = _load(old)
+                if copy is not None and _has_plays(copy) and not _is_box_page(copy):
+                    log.warning("capture %s has no plays: using those of %s", cid, old.name)
+                    payload["pbp"] = [{**r, "contest_id": str(cid)} for r in copy["pbp"]]
+                    payload["pbp_source"] = copy.get("source")
         if by_text:
             is_new(payload)
         yield payload
@@ -244,6 +343,8 @@ def iter_payloads(
             continue  # the re-scrape owns this game
         payload = _load(p)
         if payload is not None:
+            if payload.get("season") is None:
+                _from_schedule(payload, root, season)
             log.warning("legacy %s kept: bundle %s has no capture payload", p.name, cid)
             yield payload
     twins = 0
@@ -430,6 +531,28 @@ def relabel_plays(rows: "list[dict]") -> pl.DataFrame:
     return decompose_college_baseball_plays([{c: r.get(c) for c in PBP_BASE_COLUMNS} for r in rows])
 
 
+def drop_inning_totals(plays: pl.DataFrame) -> pl.DataFrame:
+    """Labeled plays without the rows that are a half inning's totals ("H: 1 LOB: 1"), not a play.
+
+    The R-era copies of 2019-2023 hold them. Every other row keeps its ``play_number``, so the
+    numbers of those games have gaps.
+
+    Raises:
+        ValueError: Such a row has a batter, a hit, an out or a run.
+    """
+    totals = (
+        pl.col("description").str.contains(r"^\s*(?:(?:R|H|E|LOB):\s*\d+\s*)+$").fill_null(False)
+    )
+    is_play = pl.any_horizontal(
+        pl.col("batter").is_not_null(),
+        pl.col("is_hit", "is_out", "is_scoring_play"),
+        pl.col("outs_on_play", "runs_scored", "rbi") > 0,
+    )
+    if (odd := plays.filter(totals & is_play.fill_null(False))).height:
+        raise ValueError(f"inning totals labeled as a play: {odd['description'].to_list()[:3]}")
+    return plays.filter(~totals)
+
+
 def _games_adding_up(df: pl.DataFrame) -> int:
     """Games whose runs in the play text add up to the last running score."""
     per_game = df.group_by("game_key").agg(
@@ -443,7 +566,8 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     """A built season pbp frame with its labels read again, and the rows changed per column.
 
     Works from the committed ``ncaa/pbp/parquet`` file, so it needs neither the raw pages nor the
-    parsed payloads. Rows, order, column order and every non-label column stay as they were.
+    parsed payloads. Rows, order, column order and every non-label column stay as they were, except
+    that a running score that counts plays is blanked, as in :func:`build_season`.
 
     Raises:
         ValueError: A game's rows are not next to each other, a column the page itself gives would
@@ -452,6 +576,17 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     runs = df.get_column("game_key").rle().struct.unnest()
     if runs.get_column("value").n_unique() != runs.height:
         raise ValueError("a game's plays are not next to each other")
+    scores = [pl.col("score_away"), pl.col("score_home")]
+    broken = [
+        key
+        for (key,), game in df.select("game_key", *scores).group_by(["game_key"])
+        if _score_counts_plays(game.to_dicts())
+    ]
+    is_broken = pl.col("game_key").is_in(broken).fill_null(False) & pl.any_horizontal(
+        s.is_not_null() for s in scores
+    )
+    n_blanked = df.filter(is_broken).height
+    df = df.with_columns(pl.when(~is_broken).then(s).name.keep() for s in scores)
     base = df.select(PBP_BASE_COLUMNS)
     parts, start = [], 0
     for n in runs.get_column("len"):
@@ -471,6 +606,9 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     if after < before:
         raise ValueError(f"runs add up to the final in {after} games, {before} before")
     log.info("runs add up to the final in %d games (%d before)", after, before)
+    if n_blanked:
+        log.warning("running score counts plays, blanked: %s", sorted(broken))
+        changed |= {"score_away": n_blanked, "score_home": n_blanked}
     return out, changed
 
 
@@ -501,8 +639,10 @@ def build_season(
     keep = division_contest_ids(root, season, divisions) if divisions else None
     for payload in iter_payloads(root, season, keep):
         n_payloads += 1
+        _blank_broken_score(payload)
         # The stored labels are as old as the payload; publish the installed parser's.
-        payload["pbp"] = relabel_plays(payload.get("pbp") or []).to_dicts()
+        plays = relabel_plays(payload.get("pbp") or [])
+        payload["pbp"] = drop_inning_totals(plays).to_dicts()
         for name, schema in (
             ("pbp", PBP_SCHEMA),
             ("linescore", LINESCORE_SCHEMA),
@@ -510,7 +650,8 @@ def build_season(
         ):
             df = _frame(payload.get(name) or [], schema)
             if df.height:
-                acc[name].append(_stamp(df, payload))
+                source = payload.get(f"{name}_source") or payload.get("source")
+                acc[name].append(_stamp(df, payload | {"source": source}))
         acc["player_stats"].extend(_cat_frames(payload.get("player_stats"), payload))
         acc["situational_stats"].extend(_cat_frames(payload.get("situational_stats"), payload))
         games.append(_game_row(payload))
