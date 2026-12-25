@@ -133,8 +133,8 @@ def build_legacy_payload(
     ``fallback_id`` keys the 31 R-era files whose rows carry NO id at all (the
     scrape saved them by id but left ``game_pbp_id`` null) -- pass the source
     filename stem, which IS that id. Without it they all collapse onto one
-    ``gNone`` key and clobber each other. They also carry no ``year``, so they
-    are excluded from every season dataset until someone dates them.
+    ``gNone`` key and clobber each other. They also carry no ``year``; the
+    season build takes it from the schedule that lists the id, and leaves out a game no schedule lists.
 
     ``schedule`` (:func:`legacy_schedule`) supplies the posted final. The page's running score column misses
     every run the page prints as the runner's name instead of "scored" (3-4% of 2017-2022 games end wrong), so

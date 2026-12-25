@@ -189,6 +189,7 @@ def _from_schedule(payload: "dict[str, Any]", root: Path, season: int) -> None:
         pl.col("game_pbp_id").cast(pl.Int64, strict=False) == _legacy_id(payload)
     ).row(0, named=True)
     payload["season"] = season
+    payload["game_pbp_id"] = _legacy_id(payload)
     payload["game_date"] = payload.get("game_date") or row.get("date")
     sides = [(row.get(f"{s}_team"), _int(row.get(f"{s}_team_score"))) for s in ("away", "home")]
     plays = payload["pbp"]
@@ -216,9 +217,9 @@ BROKEN_SCORE_SEASONS = range(2020, 2023)
 def _score_counts_plays(rows: "list[dict]") -> bool:
     """Whether the page's running score counts plays instead of runs: it rises on over half of them.
 
-    Measured on every live season: it rises on 71% or more of a broken game's plays, and on 29% or
-    less in every other game, including all 58,347 whose score ends on the schedule's final. Under
-    20 plays decide nothing.
+    Measured on every live season: it rises on 70% or more of a broken game's plays, and on 29% or
+    less in every other game, including all 58,347 whose score ends on the schedule's final. That
+    leaves out box-score pages (up to 46%), which never get this far. Under 20 plays decide nothing.
     """
     totals = [
         r["score_away"] + r["score_home"]
@@ -332,7 +333,7 @@ def iter_payloads(
         if cid is not None:
             released.add(str(cid))
             old = json_dir / f"g{legacy_of.get(str(cid))}.json.gz"
-            if not _has_plays(payload) and old.is_file():
+            if str(cid) in legacy_of and not _has_plays(payload) and old.is_file():
                 copy = _load(old)
                 if copy is not None and _has_plays(copy) and not _is_box_page(copy):
                     log.warning("capture %s has no plays: using those of %s", cid, old.name)
@@ -346,6 +347,8 @@ def iter_payloads(
             continue  # the re-scrape owns this game
         payload = _load(p)
         if payload is not None:
+            if payload.get("season") is None:
+                _from_schedule(payload, root, season)
             log.warning("legacy %s kept: bundle %s has no capture payload", p.name, cid)
             yield payload
     twins = 0

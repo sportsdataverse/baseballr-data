@@ -464,6 +464,58 @@ def test_a_legacy_game_without_a_season_takes_it_from_the_schedule(tree: Path) -
     assert "g4400002" not in _frames(tree)["games"]["game_key"].to_list()
 
 
+def _lost(gid: int, **over: object) -> dict:
+    """A legacy payload of the tree's schedule whose rows lost their id and season."""
+    p = _with_plays(_legacy_payload(gid), ["Smith singled."])
+    return p | {"game_key": f"g{gid}", "game_pbp_id": None, "season": None} | over
+
+
+def test_a_seasonless_copy_of_a_captured_game_does_not_come_out_twice(tree: Path) -> None:
+    _recaptured_tree(tree)
+    _write_payload(tree, _lost(4400001))  # its capture 7100001 is released
+    keys = _frames(tree)["games"]["game_key"].to_list()
+    assert "7100001" in keys and "g4400001" not in keys
+
+
+def test_a_seasonless_game_kept_for_its_failed_capture_is_still_dated(tree: Path) -> None:
+    _recaptured_tree(tree)
+    _write_payload(tree, _lost(4400001))
+    (tree / "ncaa/json/7100001.json.gz").unlink()  # bundle there, its parse failed
+    game = _frames(tree)["games"].filter(pl.col("game_key") == "g4400001")
+    assert game.select("season", "game_pbp_id").rows() == [(LEGACY_SEASON, 4400001)]
+
+
+def test_a_seasonless_game_is_dated_in_a_season_that_was_not_recaptured(tree: Path) -> None:
+    _recaptured_tree(tree)
+    (tree / f"ncaa/raw/{LEGACY_SEASON}/7100001.json.gz").unlink()
+    _write_payload(tree, _lost(4400002))
+    assert "g4400002" in _frames(tree)["games"]["game_key"].to_list()
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"source": "capture"},  # only the R-era copies lost their season
+        {"game_key": "4400002"},  # a bare key is a contest id, whatever number it is
+    ],
+)
+def test_only_a_legacy_page_id_is_looked_up_in_the_schedule(tree: Path, over: dict) -> None:
+    _recaptured_tree(tree)
+    (tree / "ncaa/json/4400002.json.gz").unlink()
+    _write_payload(tree, _lost(4400002, **over))
+    assert _frames(tree)["games"]["game_key"].to_list() == ["7100001"]
+
+
+def test_a_capture_without_plays_never_takes_a_box_page(tree: Path) -> None:
+    _recaptured_tree(tree)
+    blank = _capture_payload("7100001", 4, 6, 6) | {"season": LEGACY_SEASON, "pbp": []}
+    _write_payload(tree, blank)
+    page = _with_plays(_legacy_payload(4400001), ["Vogt, Jake, cf"]) | {"game_key": "g4400001"}
+    page["teams"] = [page["teams"][0] | {"team": "Hitting"}, page["teams"][1] | {"team": None}]
+    _write_payload(tree, page)
+    assert "7100001" not in _frames(tree)["pbp"]["game_key"].to_list()
+
+
 def _schedule_row(tree: Path, away: str, home: str) -> None:
     """The schedule row of 4400002, as the committed files write one."""
     pl.DataFrame(
