@@ -243,43 +243,38 @@ def _blank_broken_score(payload: "dict[str, Any]") -> None:
 
 
 def _fill_broken_final(payload: "dict[str, Any]", root: Path, season: int) -> None:
-    """Give a game whose finals were a broken score the finals of its schedule row.
+    """Give a game whose finals were a broken score the finals of its schedule game.
 
-    The row must have the game's date and both its teams. When the teams played more than once that
-    day, the runs in the play text decide: no team has more than the row says, and together they are
-    at most one run short (a run the page does not print). Anything but one row leaves the finals blank.
+    That game has the same date, both teams, and scores the runs in the play text allow: no team has
+    more runs than its score, and together they are at most one short (a run the page does not
+    print). The runs tell the games of a doubleheader apart, and stop a wrong match when the
+    schedule lacks the real game. No such game, or two with different scores, leaves the finals blank.
     """
     teams = payload.get("teams") or []
     f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
     if not any(t.get("final_source") == "broken" for t in teams) or not f.is_file():
         return
-    names = {t.get("team") for t in teams}
-    rows = (
-        pl.read_parquet(f)
-        .filter(
-            pl.col("date") == str(payload.get("game_date"))[:10],
-            pl.col("away_team").is_in(list(names)) & pl.col("home_team").is_in(list(names)),
-            pl.col("away_team") != pl.col("home_team"),
+    runs = {t.get("team"): 0 for t in teams}
+    for r in payload["pbp"]:
+        if r["batting"] in runs:
+            runs[r["batting"]] += r["runs_scored"] or 0
+    fits: "list[dict]" = []
+    day = pl.col("date") == str(payload.get("game_date"))[:10]
+    for r in pl.read_parquet(f).filter(day).iter_rows(named=True):
+        final = {r[f"{side}_team"]: _int(r[f"{side}_team_score"]) for side in ("away", "home")}
+        if final.keys() != runs.keys() or None in final.values() or final in fits:
+            continue
+        short = [final[team] - runs[team] for team in runs]
+        if min(short) >= 0 and sum(short) <= 1:
+            fits.append(final)
+    if len(fits) != 1:
+        log.warning(
+            "%s: %d schedule games fit, final left blank", payload.get("game_key"), len(fits)
         )
-        .unique("contest_id")
-    )
-    finals = [
-        {r["away_team"]: _int(r["away_team_score"]), r["home_team"]: _int(r["home_team_score"])}
-        for r in rows.iter_rows(named=True)
-    ]
-    if len(finals) > 1:
-        runs = dict.fromkeys(names, 0)
-        for r in payload["pbp"]:
-            if r["batting"] in runs:
-                runs[r["batting"]] += r["runs_scored"] or 0
-        short = [[(x[n] if x[n] is not None else -1) - runs[n] for n in names] for x in finals]
-        finals = [x for x, s in zip(finals, short) if min(s) >= 0 and sum(s) <= 1]
-    if len(finals) != 1 or None in finals[0].values():
-        log.warning("%s: no one schedule row for its final, left blank", payload.get("game_key"))
         return
     for t in teams:
         if t.get("final_source") == "broken":
-            t |= {"final": finals[0][t["team"]], "final_source": "schedule"}
+            t |= {"final": fits[0][t["team"]], "final_source": "schedule"}
 
 
 def iter_payloads(
