@@ -262,6 +262,13 @@ def _captured_attempts(*args):
     )
 
 
+def _league_average_framing() -> pl.DataFrame:
+    # the framing gate reads the league totals, so a stubbed table has to carry them
+    return pl.DataFrame(
+        {"catcher_id": ["1"], "abs_era": [False], "framing_runs": [0.0], "strikes_gained": [0.0]}
+    )
+
+
 def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=False) -> list:
     """Stub every Savant model the fielding/pitching/hitting computes call,
     recording the season_type each was asked for and tagging each frame with it
@@ -297,7 +304,7 @@ def _stub_savant_models(monkeypatch, pitches: pl.DataFrame, *, empty_postseason=
         },
         "sportsdataverse.mlb.mlb_fielding_oaa": {"mlb_fielding_oaa": rec("oaa", one("fielder_id"))},
         "sportsdataverse.mlb.mlb_catcher_framing": {
-            "mlb_catcher_framing": rec("framing", one("catcher_id"))
+            "mlb_catcher_framing": rec("framing", _league_average_framing())
         },
         "sportsdataverse.mlb.mlb_pitch_era": {"x_era": rec("xera", one("pitcher"))},
         "sportsdataverse.mlb.mlb_stuff_plus": {"mlb_stuff_plus": rec("stuff", one("pitcher"))},
@@ -555,7 +562,7 @@ def test_fielding_direction_splits_sum_to_the_published_oaa(monkeypatch):
     monkeypatch.setattr(
         fr_mod,
         "mlb_catcher_framing",
-        lambda p, season_type="regular": pl.DataFrame({"catcher_id": ["1"]}),
+        lambda p, season_type="regular": _league_average_framing(),
     )
 
     # This test isolates the OAA partition. Test the runner feed separately on captured games.
@@ -574,6 +581,42 @@ def test_fielding_direction_splits_sum_to_the_published_oaa(monkeypatch):
     assert rolled.height == out["mlb_oaa"].height
     assert float((rolled["s"] - rolled["oaa"]).abs().max()) < 1e-9
     assert int((rolled["o"] - rolled["opportunities"]).abs().max()) == 0
+
+
+FRAMING_FIX = Path(__file__).parent / "fixtures" / "mlb_fielding"
+
+
+def test_fielding_build_refuses_the_uncentered_framing_table(monkeypatch):
+    # the 2024 table as published 2026-12-12: the league adds up to -317.9 runs
+    from mlb_model_publish import computes
+
+    published = pl.read_parquet(FRAMING_FIX / "catcher_framing_2024_published_2026_12.parquet")
+    _stub_savant_models(monkeypatch, pl.DataFrame({"type": ["X"], "game_type": ["R"]}))
+    monkeypatch.setattr(
+        sys.modules["sportsdataverse.mlb.mlb_catcher_framing"],
+        "mlb_catcher_framing",
+        lambda p, season_type="regular": published.drop("season"),
+    )
+    with pytest.raises(ValueError, match=r"2024: league framing totals -317\.89"):
+        computes.compute_fielding(2024)
+
+
+def test_framing_gate_passes_the_centered_table_and_checks_each_era():
+    from mlb_model_publish import computes
+
+    rebuilt = pl.read_parquet(FRAMING_FIX / "catcher_framing_2024_rebuilt_2026_12_25.parquet")
+    computes.check_framing_centered(rebuilt, 2024)
+
+    # one era's surplus must not hide another's deficit
+    shifted = pl.concat(
+        [
+            rebuilt.with_columns(pl.col("framing_runs") + 1.0),
+            rebuilt.with_columns(pl.col("framing_runs") - 1.0, abs_era=True),
+        ]
+    )
+    assert abs(shifted["framing_runs"].sum()) < 1e-6
+    with pytest.raises(ValueError, match="league framing totals"):
+        computes.check_framing_centered(shifted, 2024)
 
 
 def test_hitting_requires_the_observed_columns_rather_than_skipping_the_gate(monkeypatch):
