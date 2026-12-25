@@ -590,6 +590,7 @@ def test_a_running_score_is_broken_only_when_it_counts_plays() -> None:
     assert not _score_counts_plays(
         _scores([i * 29 // 100 for i in range(1, 101)])
     )  # the wildest real one
+    assert not _score_counts_plays(_scores([i * 46 // 100 for i in range(1, 101)]))  # a box page
     assert not _score_counts_plays(_scores([0] * 40))  # never filled in
     assert not _score_counts_plays(_scores([1]))  # one play decides nothing
     assert not _score_counts_plays([r | {"score_away": None} for r in _scores(list(range(40)))])
@@ -658,6 +659,8 @@ def test_only_a_line_of_totals_is_an_inning_total() -> None:
         "is_out": True,
         "runs_scored": 1,
         "outs_on_play": 1,
+        "rbi": 1,
+        "is_scoring_play": True,
     }
     for column, value in labels.items():
         with pytest.raises(ValueError, match="labeled as a play"):

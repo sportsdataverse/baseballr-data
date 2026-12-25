@@ -582,7 +582,7 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
         for (key,), game in df.select("game_key", *scores).group_by(["game_key"])
         if _score_counts_plays(game.to_dicts())
     ]
-    is_broken = pl.col("game_key").is_in(broken) & pl.any_horizontal(
+    is_broken = pl.col("game_key").is_in(broken).fill_null(False) & pl.any_horizontal(
         s.is_not_null() for s in scores
     )
     n_blanked = df.filter(is_broken).height
