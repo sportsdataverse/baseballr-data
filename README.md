@@ -45,7 +45,7 @@ its own repo: **[`sportsdataverse/baseballr-mlb-raw`](https://github.com/sportsd
 game). It moved there on 2026-09-02 so the capture tree and its ~7 GB backfill
 stay out of this repo, which is already ~11 GB.
 
-Read it per game over HTTP rather than cloning it. The per-season manifest is
+Read single games over HTTP. The per-season manifest is
 the source of truth for what exists -- one row per scheduled game, with the
 payload paths filled in only for games actually captured, plus a sha256 per
 file. Fetch only rows that carry a path; do not derive URLs from the schedule,
@@ -59,6 +59,23 @@ captured.
 
 Paths are relative to `mlb/raw/`, so a full URL is
 `https://raw.githubusercontent.com/sportsdataverse/baseballr-mlb-raw/main/mlb/raw/<path>`.
+
+To rebuild a finished season's model tables, check out that season's files and
+point `SDV_MLB_RAW_ROOT` at them. The builds then make no Savant or Stats API
+pull for the season (a live season takes about 55 minutes for Savant alone);
+only the hitting projection still asks the Stats API for players' birthdates.
+One season is about 460 MB; never clone the whole repo:
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/sportsdataverse/baseballr-mlb-raw ../baseballr-mlb-raw
+git -C ../baseballr-mlb-raw sparse-checkout set mlb/raw/manifest mlb/raw/savant/2024 mlb/raw/statsapi/2024
+export SDV_MLB_RAW_ROOT="$PWD/../baseballr-mlb-raw/mlb/raw"
+cd python && uv run python -m mlb_model_publish pitching --seasons 2024 --build-only
+```
+
+The store is used only for a season whose manifest is complete (World Series
+played, every game captured); the current season is still pulled live. A season
+already in `.mlb_statcast_cache` or the play-by-play cache is read from there.
 
 Capture stages and design notes live in that repo's `RUNBOOK.md` and
 `docs/mlb-raw-layer.md`.
