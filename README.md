@@ -1,246 +1,182 @@
-# baseballr-data
+# **baseballr-data** <a href='https://billpetti.github.io/baseballr/'><img alt="baseballr hex logo" src='https://raw.githubusercontent.com/BillPetti/baseballr/master/logo.png' align="right" width="20%" min-width="100px"/></a>
 
-[![Twitter Follow](https://img.shields.io/twitter/follow/sportsdataverse?color=blue&label=%40sportsdataverse&logo=twitter&style=for-the-badge)](https://twitter.com/sportsdataverse)
-[![Twitter Follow](https://img.shields.io/twitter/follow/saiemgilani?color=blue&label=%40saiemgilani&logo=twitter&style=for-the-badge)](https://twitter.com/saiemgilani)
-<a href="https://github.com/saiemgilani" target="blank"><img src="https://img.shields.io/github/followers/saiemgilani?color=eee&logo=Github&style=for-the-badge" alt="@saiemgilani" /></a>
+**MLB play-by-play, Statcast pitches and player models, plus college baseball games and rosters, as season-by-season tables.**
 
-[![Update NCAA Baseball Data](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml)
+<!-- badges: start -->
 
-The data-pipeline repository for [**baseballr**](https://github.com/BillPetti/baseballr).
-It builds clean, tidy NCAA college baseball datasets and publishes them as
-**GitHub release assets on
-[`sportsdataverse/sportsdataverse-data`](https://github.com/sportsdataverse/sportsdataverse-data/releases)**,
-where the `baseballr` `load_ncaa_baseball_*()` functions read them from. Two
-small lookup tables are served directly from this repo's `main` branch.
+[![MLB models](https://img.shields.io/github/actions/workflow/status/sportsdataverse/baseballr-data/mlb_models_cron.yml?branch=main&label=MLB%20models&logo=github&style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/mlb_models_cron.yml?query=branch%3Amain)
+[![tests](https://img.shields.io/github/actions/workflow/status/sportsdataverse/baseballr-data/tests.yml?branch=main&label=tests&logo=github&style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/tests.yml?query=branch%3Amain)
+[![orphan scripts](https://img.shields.io/github/actions/workflow/status/sportsdataverse/baseballr-data/orphan_scripts.yml?branch=main&label=orphan%20scripts&logo=github&style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/orphan_scripts.yml?query=branch%3Amain)
+[![License: CC BY 4.0](https://img.shields.io/badge/License-CC%20BY%204.0-blue.svg?style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data/blob/main/LICENSE)
+[![Contributors](https://img.shields.io/github/contributors/sportsdataverse/baseballr-data?style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data/graphs/contributors)
+[![GitHub stars](https://img.shields.io/github/stars/sportsdataverse/baseballr-data?logo=github&style=for-the-badge)](https://github.com/sportsdataverse/baseballr-data)
+[![X Follow](https://img.shields.io/twitter/follow/SportsDataverse?color=blue&label=%40SportsDataverse&logo=x&style=for-the-badge)](https://x.com/SportsDataverse)
 
-## How the pipeline works
+<!-- badges: end -->
+
+This repository builds three groups of baseball tables and publishes them as
+[release files](https://github.com/sportsdataverse/sportsdataverse-data/releases): Major League Baseball (MLB) games
+from 1988 on, MLB models from 2015 on, and college baseball from 2011 on.
+
+## **Pipeline diagram**
 
 ```mermaid
 flowchart LR
-    A[stats.ncaa.org] -->|ncaa_schedule_info / ncaa_*_pbp| B(baseballr-data<br/>R creation scripts)
-    B -->|local rds/csv/parquet| C[(ncaa/ in this repo)]
-    B -->|sportsdataverse_save| D{{sportsdataverse-data<br/>releases}}
-    D -->|load_ncaa_baseball_pbp / _schedule| E[baseballr users]
-    C -->|raw.githubusercontent main| F[load_ncaa_baseball_teams / _season_ids]
-    F --> E
+  A[MLB Stats API] --> D[baseballr-data<br/>python/mlb_raw]
+  B[Baseball Savant] --> D
+  R[baseballr-mlb-raw<br/>one file per game] --> M[baseballr-data<br/>python/mlb_model_publish]
+  C[stats.ncaa.org] --> N[baseballr-data<br/>python/ncaa_pbp, ncaa_baseball_data_build]
+  D --> S[sportsdataverse-data<br/>mlb_* and ncaa_baseball_* releases]
+  M --> S
+  N --> S
+  S --> P[baseballr and sportsdataverse-py<br/>load_mlb_*, load_ncaa_baseball_*]
 ```
 
-1. The GitHub Actions workflow
-   [`daily_ncaa_baseball.yml`](.github/workflows/daily_ncaa_baseball.yml) runs on
-   a seasonal schedule (and on `workflow_dispatch` / `repository_dispatch`).
-2. It calls [`scripts/daily_ncaa_baseball_R_processor.sh`](scripts/daily_ncaa_baseball_R_processor.sh),
-   which loops over the requested seasons and runs the creation scripts.
-3. Each creation script writes per-year `rds`/`csv`/`parquet` artifacts under
-   `ncaa/` (committed back to this repo) **and** calls
-   `sportsdataversedata::sportsdataverse_save()` to upload those assets to the
-   matching release tag on `sportsdataverse-data` (overwriting the season's
-   existing assets).
-4. `baseballr`'s `load_*()` functions download the release assets on demand.
+## **What it produces**
 
-### MLB raw capture
+### **MLB games**
 
-The MLB model tags are built from a committed per-game raw layer, which lives in
-its own repo: **[`sportsdataverse/baseballr-mlb-raw`](https://github.com/sportsdataverse/baseballr-mlb-raw)**
-(statsapi `feed/live` + Baseball Savant per-game Statcast, one gzipped file per
-game). It moved there on 2026-09-02 so the capture tree and its ~7 GB backfill
-stay out of this repo, which is already ~11 GB.
+| Release tag | One row per | Seasons |
+|---|---|---|
+| [`mlb_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_schedules) (files `mlb_schedule_*`) | game | 1988 to current |
+| [`mlb_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pbp) | plate appearance | 1988 to current |
+| [`mlb_pitches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitches) | pitch, from the MLB Stats API | 1988 to current |
+| [`mlb_runners`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_runners) | runner movement on a play | 1988 to current |
+| [`mlb_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_officials) | umpire and game | 1988 to current |
+| [`mlb_statcast`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_statcast) | pitch, with Statcast tracking from Baseball Savant | 2015 to current |
 
-Read single games over HTTP. The per-season manifest is
-the source of truth for what exists -- one row per scheduled game, with the
-payload paths filled in only for games actually captured, plus a sha256 per
-file. Fetch only rows that carry a path; do not derive URLs from the schedule,
-which lists spring training and exhibition games that are deliberately not
-captured.
+### **MLB models**
 
+Each tag holds several tables, one file per table and season, and a card (`*_card.json`) with how they were built.
+
+| Release tag | Tables | Seasons |
+|---|---|---|
+| [`mlb_game_state`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_game_state) | Run expectancy, win expectancy, leverage index, win probability added | 2015 to current |
+| [`mlb_hitting_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_hitting_models) | Expected stats, expected home runs, batter projection | 2015 to current |
+| [`mlb_pitching_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitching_models) | Expected ERA, Stuff+, Command+ | 2015 to current |
+| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | Outs above average (total and by direction), catcher framing, catcher throwing | 2015 to current |
+
+### **Baseball Savant leaderboards**
+
+There are 36 leaderboards, each on its own `mlb_savant_*` release.
+
+| Seasons | Leaderboards |
+|---|---|
+| 2008 to 2026 | [pitch arsenals](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_pitch_arsenals), [swing take](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_swing_take) |
+| 2010 to 2026 | [pitch tempo](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_pitch_tempo) |
+| 2015 to 2026 | [batted ball](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_batted_ball), [exit velocity barrels](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_exit_velocity_barrels), [expected stats](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_expected_stats), [park factors](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_park_factors), [percentile rankings](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_percentile_rankings), [poptime](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_poptime), [running splits](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_running_splits), [sprint speed](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_sprint_speed) |
+| 2016 to 2026 | [baserunning](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_baserunning), [baserunning run value](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_baserunning_run_value), [basestealing run value](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_basestealing_run_value), [catch probability](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_catch_probability), [catcher throwing](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_catcher_throwing), [fielding run value](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_fielding_run_value), [outfield directional oaa](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_outfield_directional_oaa), [outfield jump](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_outfield_jump), [outs above average](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_outs_above_average), [pitcher running game](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_pitcher_running_game) |
+| 2017 to 2025 | [year to year](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_year_to_year) |
+| 2017 to 2026 | [active spin](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_active_spin), [pitch movement](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_pitch_movement) |
+| 2018 to 2026 | [catcher blocking](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_catcher_blocking), [catcher framing](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_catcher_framing) |
+| 2019 to 2026 | [home runs](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_home_runs), [pitch arsenal stats](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_pitch_arsenal_stats) |
+| 2020 to 2026 | [arm angles](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_arm_angles), [arm strength](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_arm_strength), [catcher stance](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_catcher_stance), [spin direction](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_spin_direction) |
+| 2023 to 2026 | [bat tracking](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_bat_tracking), [swing path](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_swing_path), [swing timing](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_swing_timing), [timer infractions](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_savant_timer_infractions) |
+
+### **College baseball**
+
+| Release tag | One row per | Seasons |
+|---|---|---|
+| [`ncaa_baseball_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_schedules) (files `ncaa_baseball_schedule_*`) | team and game, Divisions I to III | 2011 to current |
+| [`ncaa_baseball_teams`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_teams) | team and season, Divisions I to III | 2011 to current |
+| [`ncaa_baseball_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_rosters) | player, team and season | 2011 to current |
+| [`ncaa_baseball_games`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_games) | game | 2012 to current |
+| [`ncaa_baseball_linescore`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_linescore) | game, team and inning | 2012 to current |
+| [`ncaa_baseball_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_pbp) | play | 2012 to current |
+| [`ncaa_baseball_player_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_player_stats) | player and game | 2012 to current |
+| [`ncaa_baseball_team_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_team_stats) | game and team stat, total and by inning | 2012 to current |
+| [`ncaa_baseball_situational_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_situational_stats) | player and game, in situations such as runners on base | 2012 to current |
+| [`ncaa_baseball_player_batting_from_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_player_batting_from_pbp) | player and game, batting lines counted from the plays | 2013 to 2023, with gaps |
+| [`ncaa_baseball_crosswalk`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_crosswalk) | team, matching NCAA ids to ESPN ids | not by season |
+
+Two small lookup tables are read straight from this repository instead of a release:
+[`ncaa/teams_info/`](ncaa/teams_info/) (teams) and [`ncaa/seasons_info/`](ncaa/seasons_info/) (season ids).
+
+### **Things to know before you use the files**
+
+- A season is the calendar year.
+- Season files come as `.parquet`, `.rds` and `.csv.gz`; the model tables use `.csv`. The crosswalk has no `.rds`.
+- College games are Division I only. The schedules and teams files cover all three divisions.
+- In `ncaa_baseball_pbp`, order plays by `play_number` but don't count with it: 2019 to 2023 can have gaps.
+- The hitting, pitching and fielding files hold the regular season in `mlb_{table}_{season}` and the postseason in
+  `mlb_{table}_postseason_{season}`. The batter projection and the game-state tables are regular season only.
+- Other `mlb_*` and `ncaa_baseball_*` releases, such as Lahman, Retrosheet, ballparks and conference groups, are not
+  built here.
+
+## **Usage**
+
+### **Load the data in R**
+
+```r
+library(baseballr)
+
+pbp <- load_ncaa_baseball_pbp(seasons = 2024)
+schedule <- load_ncaa_baseball_schedule(seasons = 2023:2024)
+
+# these two read the lookup tables in this repository
+teams <- load_ncaa_baseball_teams()
+season_ids <- load_ncaa_baseball_season_ids()
 ```
-.../baseballr-mlb-raw/main/mlb/raw/manifest/index.csv       one row per season (discovery)
-.../baseballr-mlb-raw/main/mlb/raw/manifest/{season}.csv    one row per game (paths + sha256)
+
+The `load_mlb_*` loaders, for games, models and Savant leaderboards, need baseballr 2.1.0 or later. If CRAN still has
+an older version, install it with `remotes::install_github("BillPetti/baseballr")`.
+
+### **Load the data in Python**
+
+```python
+from sportsdataverse.mlb import load_mlb_schedule, load_mlb_xera
+
+schedule = load_mlb_schedule([2025])
+expected_era = load_mlb_xera([2025])
+postseason = load_mlb_xera([2025], season_type="postseason")
 ```
 
-Paths are relative to `mlb/raw/`, so a full URL is
-`https://raw.githubusercontent.com/sportsdataverse/baseballr-mlb-raw/main/mlb/raw/<path>`.
+### **Read a file directly**
 
-To rebuild a finished season's model tables, check out that season's files and
-point `SDV_MLB_RAW_ROOT` at them. The builds then make no Savant or Stats API
-pull for the season (a live season takes about 55 minutes for Savant alone);
-only the hitting projection still asks the Stats API for players' birthdates.
-One season is about 460 MB; never clone the whole repo:
+```r
+url <- paste0(
+  "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/",
+  "ncaa_baseball_pbp/ncaa_baseball_pbp_2024.parquet"
+)
+pbp <- arrow::read_parquet(url)
+```
+
+### **Rebuild it**
+
+One season of MLB models, from the saved game files and without publishing. Fetch only the season you need: the whole
+raw repository is several gigabytes.
 
 ```sh
-git clone --depth 1 --filter=blob:none --sparse https://github.com/sportsdataverse/baseballr-mlb-raw ../baseballr-mlb-raw
-git -C ../baseballr-mlb-raw sparse-checkout set mlb/raw/manifest mlb/raw/savant/2024 mlb/raw/statsapi/2024
+uv sync --all-extras --all-groups
+
+git clone --depth 1 --filter=blob:none --sparse \
+  https://github.com/sportsdataverse/baseballr-mlb-raw ../baseballr-mlb-raw
+git -C ../baseballr-mlb-raw sparse-checkout set \
+  mlb/raw/manifest mlb/raw/savant/2024 mlb/raw/statsapi/2024
 export SDV_MLB_RAW_ROOT="$PWD/../baseballr-mlb-raw/mlb/raw"
+
 cd python && uv run python -m mlb_model_publish pitching --seasons 2024 --build-only
 ```
 
-The store is used only for a season whose manifest is complete (World Series
-played, every game captured); the current season is still pulled live. A season
-already in `.mlb_statcast_cache` or the play-by-play cache is read from there.
+The first argument is `game-state`, `hitting`, `pitching` or `fielding`. **Without `--build-only` or `--dry-run` this
+command uploads to the release.** The saved files are used only for a finished season; a season in progress is read live.
 
-Capture stages and design notes live in that repo's `RUNBOOK.md` and
-`docs/mlb-raw-layer.md`.
-
-### NCAA capture campaign (manual)
-
-The daily workflow above maintains the *published* seasons. Capturing a season
-from scratch is a separate, human-run campaign against `stats.ncaa.org`: it is
-slow, rate-sensitive, and every stage is file-exists resumable, so it is driven
-from a terminal rather than from CI.
-
-Run the whole thing with the orchestrator — newest season to oldest, committing
-and pushing per stage:
-
-```sh
-./scripts/run_backfill_all.sh 2026 2024      # SHARDS=8 by default
-tail -f logs/bf_2026_*.log
-```
-
-It stops cleanly once a season's D1 team list comes back empty (the coverage
-floor). To drive one stage at a time — re-running a failed stage, or filling a
-single division — each has its own launcher. The order below is the one
-`run_backfill_all.sh` itself uses; [`RUNBOOK.md`](RUNBOOK.md) documents the
-manual one-season order and the per-stage detail.
-
-| Stage | Launcher | Network | What it does |
-|---|---|---|---|
-| 01 | `scripts/run_01_schedules_scrape.sh` | online | team lists + team pages → persisted html + `ncaa/schedule_master/parquet/{season}.parquet` |
-| 04 | `scripts/run_04_rosters_scrape.sh` | online | `teams/{id}/roster` → `ncaa/rosters_html/{season}/` |
-| 02 | `scripts/run_02_games_scrape.sh` | online | the 5-tab bundle per uncaptured contest (`--umpires` adds the umpires tab where the game has one) → `ncaa/raw/{season}/{contest_id}.json.gz` |
-| 03 | `scripts/run_03_games_parse.sh` | offline | raw bundles + legacy R-era trees → parsed payloads under `ncaa/json/` |
-| 06 | `scripts/run_06_xwalk_build.sh` | mostly offline | NCAA↔ESPN game crosswalk → `ncaa/xwalk/espn_game_id/{season}.json` |
-| 03 | `scripts/run_03_games_parse.sh` | offline | re-run, so parsed payloads pick up the ESPN stamps from 06 |
-| 05 | `scripts/run_05_datasets_build.sh` | offline | persisted html → `ncaa/{teams,schedule_master,rosters}` reference parquet |
-| 07 | `scripts/run_07_datasets_publish.sh` | offline + `gh` | season frames under `ncaa/{dataset}/parquet/`, then the release upload |
-
-Stage 08 (`scripts/run_08_player_xwalk_build.sh`, NCAA↔ESPN players →
-`ncaa/xwalk/espn_athlete_id/{season}.json`) runs on its own after 05 and 06: it
-asks ESPN for one game summary a second and is in neither the daily cron nor the
-backfill driver.
-
-Stage 03 runs twice on purpose: the second pass is what writes the ESPN game
-ids that stage 06 resolves. Stage 02 is the one to chunk (`--max`) and fan out
-across disjoint `--shard i/N` processes; a ban hard-stops that run with `rc=1`,
-so cool down and re-run — it resumes from what is already on disk.
-
-Each launcher prints its own usage; `--season` (the **calendar** year — 2026 is
-the spring-2026 season) is required, and `--division` narrows stages 01 and 04.
-
-```mermaid
-flowchart TB;
-    subgraph A[baseballr-data — scrape + build];
-        direction TB;
-        A0[scripts/daily_ncaa_baseball_pbp_scraper.sh]-->A1[python/ncaa_baseball_01_schedules_scrape.py];
-        A1[python/ncaa_baseball_01_schedules_scrape.py]-->A2[python/ncaa_baseball_02_games_scrape.py];
-        A2[python/ncaa_baseball_02_games_scrape.py]-->A3[python/ncaa_baseball_03_games_parse.py];
-        A3[python/ncaa_baseball_03_games_parse.py]-->A4[python/ncaa_baseball_04_rosters_scrape.py];
-        A4[python/ncaa_baseball_04_rosters_scrape.py]-->A5[python/ncaa_baseball_05_datasets_build.py];
-        A5[python/ncaa_baseball_05_datasets_build.py]-->A6[python/ncaa_baseball_06_xwalk_build.py];
-        A6[python/ncaa_baseball_06_xwalk_build.py]-->A7[python/ncaa_baseball_07_datasets_publish.py];
-    end;
-
-    subgraph B[MLB models — mlb_models_cron.yml];
-        direction TB;
-        B0[python/mlb_model_publish];
-    end;
-
-    subgraph C[sportsdataverse-data Releases];
-        direction TB;
-        C1[ncaa_baseball_schedules];
-        C2[ncaa_baseball_pbp];
-        C3[mlb_game_state];
-        C4[mlb_hitting_models];
-        C5[mlb_pitching_models];
-        C6[mlb_fielding_models];
-    end;
-
-    A-->C;
-    B-->C;
-```
-
-`scripts/daily_ncaa_baseball_pbp_scraper.sh` is the daily driver (the `00` role);
-stage numbers are intended build order, not run order. The R chain
-(`R/ncaa_01_schedules_creation.R`, `R/ncaa_02_pbp_creation.R`) is the maintained
-methodological twin.
-
-### Droplet entry points
-
-The droplet crontab (outside this repo) calls these drivers; each wraps the
-numbered stages and never re-implements one:
-
-| Script | Schedule | Does |
+| To rebuild | Command | Publishes |
 |---|---|---|
-| `scripts/daily_mlb_capture.sh` | 08:30 ET, Mar–Nov | MLB daily capture + statcast (stages 04/06) + publish (stage 05) of the current season |
-| `scripts/daily_ncaa_baseball_capture.sh` | 09:30 ET daily Feb–Jun, monthly otherwise | NCAA baseball capture through the Decodo/patchright vendor |
-| `scripts/run_mlb_statcast_backfill.sh` | manual | Statcast backfill over a season range: stages 04 + 06 newest-first, one commit per season (`./scripts/run_mlb_statcast_backfill.sh 2026 2015`); publish with `run_mlb_05_publish.sh --dataset statcast` |
+| MLB game tables, from the season files in `mlb/` | `bash scripts/run_mlb_05_publish.sh --dataset pbp --season 2025 --dry-run` | Only with `--publish` instead of `--dry-run` |
+| Savant leaderboards, read live | `bash scripts/run_mlb_07_savant_leaderboards.sh --boards sprint_speed --start 2025 --end 2025` | No; `publish --publish` is a separate step |
+| College tables, from the parsed games in `ncaa/json/` | `bash scripts/run_07_datasets_publish.sh build --season 2024` | Only with `--publish` |
 
-## Data releases
+[`RUNBOOK.md`](RUNBOOK.md) covers collecting the games themselves, backfills and the order of the stages.
 
-Published to **`sportsdataverse/sportsdataverse-data`** releases (one tag per
-dataset; assets are named `*_{year}.rds` / `.csv` / `.parquet`):
-
-| Release | Loader | Asset pattern |
+| Setting | Default | What it does |
 |---|---|---|
-| [`ncaa_baseball_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_pbp) | `baseballr::load_ncaa_baseball_pbp()` | `ncaa_baseball_pbp_{year}.rds` |
-| [`ncaa_baseball_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_schedules) | `baseballr::load_ncaa_baseball_schedule()` | `ncaa_baseball_schedule_{year}.rds` |
-| [`mlb_game_state`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_game_state) | `sportsdataverse.mlb.load_mlb_re24_matrix()` / `_we_table` / `_wpa` (Python) | `mlb_{stem}_{season}.{csv,rds,parquet}` |
-| [`mlb_hitting_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_hitting_models) | `load_mlb_expected_stats()` / `_expected_hr` / `_batter_projection` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
-| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | `load_mlb_oaa()` / `_oaa_direction` / `_catcher_framing` and [catcher throwing files](docs/models/fielding.md#catcher-throwing) | `mlb_{stem}_{season}.{csv,rds,parquet}` |
-| [`mlb_pitching_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitching_models) | `load_mlb_xera()` / `_stuff_plus` / `_command_plus` | `mlb_{stem}_{season}.{csv,rds,parquet}` |
+| `SDV_MLB_RAW_ROOT` | not set | Where the model builds find saved games; without it they read the live sites |
+| `SDV_MLB_WORKERS` | `8` | Games fetched at once by the daily MLB job |
+| `MLB_SEASON`, `NCAAB_SEASON` | current season | Season the daily jobs collect |
+| `PROXY_KEY`, `PROXY_PKG` | not set | Proxy account; the MLB Stats API refuses most cloud servers |
 
-The hitting, fielding and pitching tags hold regular-season games only in
-`mlb_{stem}_{season}` and the postseason in `mlb_{stem}_postseason_{season}`
-(read with `season_type="postseason"`); the batter projection and the game-state
-tables are regular season only.
-
-> Note the schedules release uses the **plural** tag `ncaa_baseball_schedules`
-> with **singular** asset names `ncaa_baseball_schedule_{year}`.
-
-Served directly from this repo's `main` branch (not releases):
-
-| File | Loader |
-|---|---|
-| [`ncaa/teams_info/ncaa_team_lookup.{csv,rds,parquet}`](ncaa/teams_info/) | `baseballr::load_ncaa_baseball_teams()` |
-| [`ncaa/seasons_info/ncaa_season_id_lu.{csv,rds,parquet}`](ncaa/seasons_info/) | `baseballr::load_ncaa_baseball_season_ids()` |
-
-## Consuming the data
-
-```r
-# install.packages("baseballr")  # or remotes::install_github("BillPetti/baseballr")
-library(baseballr)
-
-# play-by-play / schedule come from sportsdataverse-data releases
-pbp   <- load_ncaa_baseball_pbp(seasons = 2024)
-sched <- load_ncaa_baseball_schedule(seasons = 2023:2024)
-
-# team + season-id lookups come from this repo's main branch
-teams   <- load_ncaa_baseball_teams()
-seasons <- load_ncaa_baseball_season_ids()
-```
-
-You can also read release assets directly without `baseballr`:
-
-```r
-# parquet (fastest)
-arrow::read_parquet(
-  "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/ncaa_baseball_pbp/ncaa_baseball_pbp_2024.parquet"
-)
-```
-
-## Update schedule
-
-All times UTC. The workflow refreshes the current season (resolved from
-`baseballr:::most_recent_ncaa_baseball_season()` when no input is given):
-
-| Window | Cadence | Cron |
-|---|---|---|
-| In-season (Feb–Jun) | Daily | `0 11 * 2-6 *` |
-| Off-season (Jul–Jan) | Monthly (1st) | `0 11 1 1,7-12 *` |
-
-Manual / backfill runs: trigger **Update NCAA Baseball Data** via
-*workflow_dispatch* with `start_year` / `end_year` (and `rescrape=TRUE` to
-re-pull raw JSON from stats.ncaa.org rather than reuse cached files).
-
-## Repository layout
+## **Repository layout**
 
 <!-- BEGIN GENERATED: layout -->
 
@@ -260,42 +196,54 @@ baseballr-data/
 │   └── utils.R
 ├── docs/   # explainers, model reports and dataset docs
 │   └── models/
+├── logs/   # per-run logs (gitignored where large)
 ├── mlb/
 │   ├── fielding_models/
 │   ├── game_state/
 │   ├── hitting_models/
-│   └── pitching_models/
+│   ├── pbp/
+│   ├── pitching_models/
+│   ├── raw/
+│   ├── savant_leaderboards/
+│   ├── schedule/
+│   └── statcast_raw/
 ├── models/   # model artifacts, cards and the registry
 ├── ncaa/
-│   ├── batter_box/
 │   ├── contest_pbp/
 │   ├── game_pbp/
 │   ├── games/
-│   ├── html/
 │   ├── json/
 │   ├── linescore/
+│   ├── pages/
 │   ├── pbp/
+│   ├── player_batting_from_pbp/
 │   └── … 17 more
 ├── python/   # Python pipeline stages, numbered in build order
 │   ├── mlb_model_publish/
+│   ├── mlb_raw/
 │   ├── ncaa_baseball_data_build/
 │   ├── ncaa_pbp/
+│   ├── tests/
+│   ├── mlb_01_schedules_scrape.py
+│   ├── mlb_02_games_scrape.py
+│   ├── mlb_03_games_parse.py
+│   ├── mlb_04_statcast_scrape.py
+│   ├── mlb_05_datasets_publish.py
+│   ├── mlb_06_statcast_compile.py
+│   ├── mlb_07_savant_leaderboards.py
 │   ├── mlb_model_01_game_state.py
 │   ├── mlb_model_02_hitting.py
 │   ├── mlb_model_03_pitching.py
 │   ├── mlb_model_04_fielding.py
-│   ├── ncaa_baseball_01_schedules_scrape.py
-│   ├── ncaa_baseball_02_games_scrape.py
-│   ├── ncaa_baseball_03_games_parse.py
-│   ├── ncaa_baseball_04_rosters_scrape.py
-│   ├── ncaa_baseball_05_datasets_build.py
-│   ├── ncaa_baseball_06_xwalk_build.py
-│   ├── ncaa_baseball_07_datasets_publish.py
-│   └── ncaa_baseball_08_player_xwalk_build.py
+│   └── … 8 more
 ├── scripts/   # bash drivers (the daily/weekly entry points)
 │   ├── _env.sh
+│   ├── _git_commit.sh
+│   ├── _venv.sh
 │   ├── bash_functions.sh
+│   ├── daily_mlb_capture.sh
 │   ├── daily_ncaa_baseball_R_processor.sh
+│   ├── daily_ncaa_baseball_capture.sh
 │   ├── daily_ncaa_baseball_pbp_scraper.sh
 │   ├── daily_ncaa_baseball_scraper.sh
 │   ├── mlb_models.sh
@@ -305,96 +253,124 @@ baseballr-data/
 │   ├── run_03_games_parse.sh
 │   ├── run_04_rosters_scrape.sh
 │   ├── run_05_datasets_build.sh
-│   ├── run_06_xwalk_build.sh
-│   ├── run_07_datasets_publish.sh
-│   ├── run_08_player_xwalk_build.sh
-│   └── run_backfill_all.sh
+│   └── … 13 more
 ├── statcast/
 ├── tests/   # test suite
 │   ├── fixtures/
+│   ├── test_batting_from_pbp.py
 │   ├── test_capture.py
+│   ├── test_catcher_throwing.py
 │   ├── test_data_build.py
 │   ├── test_data_io.py
 │   ├── test_data_publish.py
 │   ├── test_discover.py
+│   ├── test_git_commit_helper.py
+│   ├── test_mlb_capture.py
 │   ├── test_mlb_model_publish.py
+│   ├── test_mlb_officials.py
 │   ├── test_model_manifest.py
+│   ├── test_model_publish_sidecars.py
 │   ├── test_model_registry.py
 │   ├── test_parse_legacy.py
-│   ├── test_player_xwalk.py
-│   ├── test_stage_numbering.py
-│   ├── test_stages.py
-│   └── test_xwalk.py
+│   └── … 8 more
 └── themes/   # plot themes
 ```
 
 <!-- END GENERATED: layout -->
 
-## Reports & explainers
+## **Reports & explainers**
 
 <!-- BEGIN GENERATED: reports -->
 
 | Report | What it is | Last updated |
 |---|---|---|
-| [Model registry](models/REGISTRY.md) | model | artifact | gates | retrain, one row per published model | 2026-09-01 |
-| [Model reports & cards](docs/models/) | 4 files, one per item | 2026-09-01 |
+| _none yet_ | — | — |
 
 <!-- END GENERATED: reports -->
 
-## Automation & status
+## **Automation & status**
+
+| Job | When | What it does |
+|---|---|---|
+| `scripts/daily_mlb_capture.sh` | Every morning, March to November, on a SportsDataverse server | Collects the season's new MLB games and Statcast pitches, then publishes the game tables |
+| `mlb_models_cron.yml` | 10:30 UTC daily, April to November, and by hand | Rebuilds and publishes the four model releases |
+| `scripts/daily_ncaa_baseball_capture.sh` | Every morning, February to June, then monthly, on a SportsDataverse server | Collects and parses college games. It does not publish |
+| `ncaa_baseball_relabel.yml` | By hand | Corrects play types in the college play-by-play; a dry run by default |
+| `daily_ncaa_baseball.yml` | Switched off | The older R build of college schedules and plays |
+
+No job publishes the college tables on a schedule: a maintainer runs stage 07 with `--publish`.
 
 <!-- BEGIN GENERATED: status -->
 
 | workflow | schedule | last run |
 |---|---|---|
-| [![daily_ncaa_baseball.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml) | on repo dispatch / dispatch | 2026-08-01 |
-| [![mlb_models_cron.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/mlb_models_cron.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/mlb_models_cron.yml) | daily 10:30 UTC in Apr-Oct | 2026-08-31 |
-| [![orphan_scripts.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/orphan_scripts.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/orphan_scripts.yml) | on push / PR / dispatch | 2026-08-27 |
-| [![tests.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/tests.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/tests.yml) | on push / PR / dispatch | 2026-08-27 |
+| [![daily_ncaa_baseball.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/daily_ncaa_baseball.yml) | on dispatch | 2026-12-12 |
+| [![mlb_models_cron.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/mlb_models_cron.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/mlb_models_cron.yml) | daily 10:30 UTC in Apr-Nov | 2026-12-25 |
+| [![ncaa_baseball_relabel.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/ncaa_baseball_relabel.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/ncaa_baseball_relabel.yml) | on dispatch | 2026-12-24 |
+| [![orphan_scripts.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/orphan_scripts.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/orphan_scripts.yml) | on push / PR / dispatch | 2026-12-25 |
+| [![tests.yml](https://github.com/sportsdataverse/baseballr-data/actions/workflows/tests.yml/badge.svg)](https://github.com/sportsdataverse/baseballr-data/actions/workflows/tests.yml) | on push / PR / dispatch | 2026-12-25 |
 
 | release tag | assets | size | last publish |
 |---|---:|---:|---|
-| [`ncaa_baseball_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_schedules) | 59 | 88.0 MB | 2026-08-27 |
-| [`ncaa_baseball_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_pbp) | 39 | 2,304.9 MB | 2026-08-27 |
-| [`mlb_game_state`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_game_state) | 109 | 85.3 MB | 2026-08-31 |
-| [`mlb_hitting_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_hitting_models) | 106 | 5.2 MB | 2026-08-31 |
-| [`mlb_pitching_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitching_models) | 109 | 7.2 MB | 2026-08-31 |
-| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | 73 | 1.6 MB | 2026-08-31 |
+| [`mlb_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pbp) | 121 | 471.7 MB | 2026-12-24 |
+| [`mlb_pitches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitches) | 121 | 1,447.8 MB | 2026-12-24 |
+| [`mlb_runners`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_runners) | 121 | 150.9 MB | 2026-12-22 |
+| [`mlb_statcast`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_statcast) | 40 | 3,495.3 MB | 2026-11-09 |
+| [`mlb_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_schedules) | 121 | 4.1 MB | 2026-10-29 |
+| [`mlb_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_officials) | 121 | 3.7 MB | 2026-12-22 |
+| [`mlb_game_state`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_game_state) | 149 | 93.1 MB | 2026-12-23 |
+| [`mlb_hitting_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_hitting_models) | 182 | 4.0 MB | 2026-12-12 |
+| [`mlb_pitching_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitching_models) | 221 | 6.3 MB | 2026-12-12 |
+| [`mlb_fielding_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_fielding_models) | 293 | 4.3 MB | 2026-12-25 |
+| [`ncaa_baseball_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_schedules) | 64 | 83.5 MB | 2026-12-05 |
+| [`ncaa_baseball_teams`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_teams) | 52 | 0.4 MB | 2026-12-05 |
+| [`ncaa_baseball_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_rosters) | 52 | 11.1 MB | 2026-12-05 |
+| [`ncaa_baseball_games`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_games) | 49 | 6.4 MB | 2026-12-05 |
+| [`ncaa_baseball_linescore`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_linescore) | 49 | 21.9 MB | 2026-12-05 |
+| [`ncaa_baseball_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_pbp) | 56 | 2,532.7 MB | 2026-12-24 |
+| [`ncaa_baseball_player_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_player_stats) | 49 | 159.7 MB | 2026-12-05 |
+| [`ncaa_baseball_team_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_team_stats) | 49 | 238.5 MB | 2026-12-05 |
+| [`ncaa_baseball_situational_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_situational_stats) | 49 | 262.9 MB | 2026-12-05 |
+| [`ncaa_baseball_player_batting_from_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_player_batting_from_pbp) | 34 | 40.9 MB | 2026-12-24 |
+| [`ncaa_baseball_crosswalk`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/ncaa_baseball_crosswalk) | 5 | 0.6 MB | 2026-12-22 |
 
 <!-- END GENERATED: status -->
 
-## Maintainer setup
+## **Consumers**
 
-- **Secrets:** the workflow uploads cross-repo to `sportsdataverse-data`, so it
-  uses `secrets.SDV_GH_TOKEN` (a PAT with write access to that repo), passed to
-  the R scripts as `GITHUB_PAT`. `secrets.GITHUB_TOKEN` is used for this repo's
-  git operations and dependency installation.
-- **First-time bootstrap (run once, locally or manually):**
-  ```r
-  Sys.setenv(GITHUB_PAT = "<PAT with write access to sportsdataverse-data>")
-  source("R/0000_create_baseballr_releases_init.R")  # create empty release tags
-  source("R/0001_push_existing_release_data.R")      # backfill historical seasons
-  ```
-- **Dependencies:** `arrow`, `data.table`, `dplyr`, `glue`,
-  `purrr`, `rvest`, `httr`, `httr2`, `optparse`, plus `piggyback` (release creation) and
-  `sportsdataversedata` (`sportsdataverse_save()`); the GitHub CLI (`gh`) must be
-  available on the runner for asset uploads.
+- **R:** [baseballr](https://billpetti.github.io/baseballr/) loads the MLB game tables, the models, the Savant
+  leaderboards and the college tables.
+- **Python:** [sportsdataverse-py](https://py.sportsdataverse.org) loads the MLB game tables, the models and the
+  college tables. Neither package has a loader for the crosswalk.
 
-## Consumers
+Related repositories:
 
-The packages that read what this repo produces:
+- [baseballr-mlb-raw (saved MLB game files)](https://github.com/sportsdataverse/baseballr-mlb-raw)
+- [sportsdataverse-data (holds the release files)](https://github.com/sportsdataverse/sportsdataverse-data)
+- [baseballr (R package that loads them)](https://github.com/BillPetti/baseballr)
+- [sportsdataverse-py (Python package that loads them)](https://github.com/sportsdataverse/sportsdataverse-py)
 
-- **R:** [baseballr](https://baseballr.sportsdataverse.org) — docs at <https://baseballr.sportsdataverse.org>
-- **Python:** [`sportsdataverse.mlb / sportsdataverse.baseball`](https://github.com/sportsdataverse/sportsdataverse-py) — docs at <https://py.sportsdataverse.org>
+## **Stage inventory**
 
-## Stage inventory
+MLB games. Stage 06 runs before stage 05, because 05 publishes what 06 builds:
 
-Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `scripts/*.sh` drivers by number or name):
+- `python/mlb_01_schedules_scrape.py`
+- `python/mlb_02_games_scrape.py`
+- `python/mlb_03_games_parse.py`
+- `python/mlb_04_statcast_scrape.py`
+- `python/mlb_05_datasets_publish.py`
+- `python/mlb_06_statcast_compile.py`
+- `python/mlb_07_savant_leaderboards.py`
+
+MLB models, run together with `scripts/mlb_models.sh`:
 
 - `python/mlb_model_01_game_state.py`
 - `python/mlb_model_02_hitting.py`
 - `python/mlb_model_03_pitching.py`
 - `python/mlb_model_04_fielding.py`
+
+College baseball:
+
 - `python/ncaa_baseball_01_schedules_scrape.py`
 - `python/ncaa_baseball_02_games_scrape.py`
 - `python/ncaa_baseball_03_games_parse.py`
@@ -404,9 +380,77 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/ncaa_baseball_07_datasets_publish.py`
 - `python/ncaa_baseball_08_player_xwalk_build.py`
 
-Model release tags published from here: `mlb_fielding_models`, `mlb_game_state`, `mlb_hitting_models`, `mlb_pitching_models`
+## **Maintainer setup**
 
-## License
+```sh
+uv sync --all-extras --all-groups
+uv run pytest -q tests python/tests
+bash -n scripts/*.sh
+```
+
+- Publishing needs `GH_TOKEN` locally, or the `SDV_GH_TOKEN` secret in GitHub Actions, with write access to
+  `sportsdataverse-data`.
+- Reading stats.ncaa.org needs proxy credentials; [`RUNBOOK.md`](RUNBOOK.md) lists them. Keep them out of the repository.
+- Each model has pass marks it must meet before it is published, in [`models/REGISTRY.md`](models/REGISTRY.md). Never
+  lower one to get a build through.
+- A full clone is more than 10 GB. For code changes use `git clone --filter=blob:none --sparse` and check out `python`,
+  `scripts` and `tests`.
+- Never rename a release tag or file: the R and Python loaders look for these names.
+- Keep the `(Start: YYYY End: YYYY)` ending of the data commit subjects.
+
+## **The SportsDataverse**
+
+`baseballr-data` is part of the [SportsDataverse](https://sportsdataverse.org/), a set of
+open-source packages for sports data. It builds the `mlb_*` and `ncaa_baseball_*` datasets that the R and Python packages load.
+
+| Package | Sport / Scope |
+|---|---|
+| [**cfbfastR**](https://cfbfastR.sportsdataverse.org/) | College football |
+| [**hoopR**](https://hoopR.sportsdataverse.org/) | Men's basketball (NBA and NCAA) |
+| [**wehoop**](https://wehoop.sportsdataverse.org/) | Women's basketball (WNBA and NCAA) |
+| [**fastRhockey**](https://fastRhockey.sportsdataverse.org/) | Hockey (NHL and PWHL) |
+| [**baseballr**](https://billpetti.github.io/baseballr/) | Baseball (MLB, MiLB, NCAA) |
+| [**softballR**](https://github.com/sportsdataverse/softballR) | College softball |
+| [**oddsapiR**](https://oddsapiR.sportsdataverse.org/) | Sports betting odds |
+| [**recruitR**](https://recruitR.sportsdataverse.org/) | College football recruiting |
+| [**usfootballR**](https://usfootballR.sportsdataverse.org/) | US soccer |
+| [**cfbseedR**](https://cfbseedR.sportsdataverse.org/) · [**cfb4th**](https://cfb4th.sportsdataverse.org/) | CFB playoff simulation · fourth-down decisions |
+| [**cfbplotR**](https://cfbplotR.sportsdataverse.org/) · [**sdvplotR**](https://sdvplotR.sportsdataverse.org/) · [**sportyR**](https://sportyR.sportsdataverse.org/) | Logos, colors, tables · playing surfaces |
+| [**sportsdataverse-R**](https://r.sportsdataverse.org/) | Umbrella R metapackage |
+| [**sportsdataverse-py**](https://py.sportsdataverse.org/) · [**sportsdataverse.js**](https://js.sportsdataverse.org/) | Python and Node.js |
+
+See the full ecosystem at [sportsdataverse.org](https://sportsdataverse.org/).
+
+## **Follow the [SportsDataverse](https://x.com/SportsDataverse) on X and star this repo**
+
+[![X Follow](https://img.shields.io/twitter/follow/SportsDataverse?color=blue&label=%40SportsDataverse&logo=x&style=for-the-badge)](https://x.com/SportsDataverse)
+
+[![GitHub stars](https://img.shields.io/github/stars/sportsdataverse/baseballr-data.svg?color=eee&logo=github&style=for-the-badge&label=Star%20baseballr--data&maxAge=2592000)](https://github.com/sportsdataverse/baseballr-data)
+
+## **Our Authors**
+
+- [Saiem Gilani](https://x.com/saiemgilani)
+  <a href="https://x.com/saiemgilani" target="blank"><img src="https://img.shields.io/twitter/follow/saiemgilani?color=blue&label=%40saiemgilani&logo=x&style=for-the-badge" alt="@saiemgilani" /></a>
+  <a href="https://github.com/saiemgilani" target="blank"><img src="https://img.shields.io/github/followers/saiemgilani?color=eee&logo=Github&style=for-the-badge" alt="@saiemgilani" /></a>
+
+## **Code of Conduct**
+
+This project has a [Code of Conduct](CODE_OF_CONDUCT.md). By contributing, you agree to follow it.
+
+## **Citations**
+
+To cite this data in publications, please use:
+
+```bibtex
+@misc{baseballr_data,
+  author = {Gilani, Saiem},
+  title = {baseballr-data: MLB and college baseball data for the SportsDataverse},
+  url = {https://github.com/sportsdataverse/baseballr-data},
+  year = {2026}
+}
+```
+
+## **License**
 
 The data in this repository and its releases is licensed under the [Creative Commons Attribution 4.0 International license (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/); see [LICENSE](LICENSE). You may share and adapt SportsDataverse's part of it for any purpose, including commercially, as long as you give credit. Suggested credit: "Data: SportsDataverse (sportsdataverse.org), CC BY 4.0."
 
