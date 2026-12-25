@@ -155,7 +155,7 @@ git -C ../baseballr-mlb-raw sparse-checkout set \
   mlb/raw/manifest mlb/raw/savant/2024 mlb/raw/statsapi/2024
 export SDV_MLB_RAW_ROOT="$PWD/../baseballr-mlb-raw/mlb/raw"
 
-cd python && uv run python -m mlb_model_publish pitching --seasons 2024 --build-only
+(cd python && uv run python -m mlb_model_publish pitching --seasons 2024 --build-only)
 ```
 
 The first argument is `game-state`, `hitting`, `pitching` or `fielding`. **Without `--build-only` or `--dry-run` this
@@ -396,7 +396,7 @@ uv run pytest -q tests python/tests
 - Each model has pass marks it must meet before it is published, in [`models/REGISTRY.md`](models/REGISTRY.md). Never
   lower one to get a build through.
 - A full clone is more than 10 GB. For code changes use `git clone --filter=blob:none --sparse` and check out `python`,
-  `scripts` and `tests`.
+  `scripts`, `tests` and `models`.
 - Never rename a release tag or file: the R and Python loaders look for these names.
 - Keep the `(Start: YYYY End: YYYY)` ending of the data commit subjects.
 
