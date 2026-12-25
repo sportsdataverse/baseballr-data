@@ -348,8 +348,11 @@ def _recaptured_tree(root: Path) -> None:
     pl.DataFrame(
         {
             "year": [LEGACY_SEASON] * 2,
+            "date": ["02/01/2020", "02/02/2020"],
             "home_team": ["Old Home"] * 2,
+            "home_team_score": [5, 5],
             "away_team": ["Old Away"] * 2,
+            "away_team_score": [3, 3],
             "contest_id": [7100001, 7100002],
             "game_pbp_id": [4400001, 4400002],
         }
@@ -665,6 +668,54 @@ def test_only_a_line_of_totals_is_an_inning_total() -> None:
     for column, value in labels.items():
         with pytest.raises(ValueError, match="labeled as a play"):
             drop_inning_totals(total.with_columns(pl.lit(value).alias(column)))
+
+
+@pytest.mark.parametrize(
+    ("rows", "finals"),
+    [
+        ([("Reds", 2, "Blues", 1)], (2, 1)),
+        ([("Blues", 1, "Reds", 2)], (2, 1)),  # the schedule names them the other way around
+        ([("Reds", 3, "Blues", 5)], (3, 5)),  # one row is enough, whatever the plays add up to
+        ([("Reds", 2, "Blues", 1), ("Reds", 0, "Blues", 6)], (2, 1)),  # two games that day
+        ([("Reds", 2, "Blues", 2), ("Reds", 0, "Blues", 6)], (2, 2)),  # the plays are a run short
+        ([("Reds", 2, "Blues", 1), ("Reds", 2, "Blues", 2)], (None, None)),  # both fit
+        ([("Reds", 9, "Blues", 1), ("Reds", 0, "Blues", 6)], (None, None)),  # neither fits
+        ([("Reds", 2, "Greens", 1)], (None, None)),
+        ([], (None, None)),
+    ],
+)
+def test_a_broken_final_comes_from_the_one_schedule_row_that_fits(
+    tree: Path, rows: list, finals: tuple
+) -> None:
+    _recaptured_tree(tree)
+    text = (
+        ["Reds one homered.", "Reds two homered."]
+        + ["Walker walked."] * 20
+        + ["Blues one homered."]
+    )
+    bats = ["Reds"] * 22 + ["Blues"]
+    p = _with_plays(_legacy_payload(4400002), text)
+    for n, (row, team) in enumerate(zip(p["pbp"], bats), 1):
+        row |= {"batting": team, "score_away": n, "score_home": 0}
+    for team, name, final in zip(p["teams"], ("Reds", "Blues"), (23, 0)):
+        team |= {"team": name, "final": final, "final_source": "score_column"}
+    p["game_date"] = "02/08/2020"
+    _write_payload(tree, p)
+    names = ("away_team", "away_team_score", "home_team", "home_team_score")
+    schedule = [
+        dict(zip(names, r)) | {"contest_id": i, "game_pbp_id": 4400001 + i}
+        for i, r in enumerate(rows, 1)
+    ]
+    schedule += [
+        dict(zip(names, ("Reds", 8, "Blues", 8)))
+        | {"contest_id": 9, "game_pbp_id": 1, "date": "02/09/2020"}
+    ]
+    pl.DataFrame([{"date": "02/08/2020"} | r for r in schedule]).write_parquet(
+        tree / f"ncaa/schedules/parquet/ncaa_baseball_schedule_{LEGACY_SEASON}.parquet"
+    )
+    game = _frames(tree)["games"].filter(pl.col("game_key") == "4400002")
+    assert game.select("away_team", "home_team").row(0) == ("Reds", "Blues")
+    assert game.select("away_final", "home_final").row(0) == finals
 
 
 def test_relabel_blanks_a_broken_running_score_and_nothing_else() -> None:

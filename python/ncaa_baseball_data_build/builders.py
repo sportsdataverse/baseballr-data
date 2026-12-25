@@ -227,7 +227,10 @@ def _score_counts_plays(rows: "list[dict]") -> bool:
 
 
 def _blank_broken_score(payload: "dict[str, Any]") -> None:
-    """Null a running score that counts plays, and a final taken from it. Plays and labels stay."""
+    """Null a running score that counts plays, and a final taken from it. Plays and labels stay.
+
+    :func:`_fill_broken_final` then looks the final up in the schedule.
+    """
     rows = payload.get("pbp") or []
     if not _score_counts_plays(rows):
         return
@@ -236,7 +239,47 @@ def _blank_broken_score(payload: "dict[str, Any]") -> None:
         r["score_away"] = r["score_home"] = None
     for team in payload.get("teams") or []:
         if team.get("final_source", "score_column") == "score_column":
-            team["final"] = None
+            team |= {"final": None, "final_source": "broken"}
+
+
+def _fill_broken_final(payload: "dict[str, Any]", root: Path, season: int) -> None:
+    """Give a game whose finals were a broken score the finals of its schedule row.
+
+    The row must have the game's date and both its teams. When the teams played more than once that
+    day, the runs in the play text decide: no team has more than the row says, and together they are
+    at most one run short (a run the page does not print). Anything but one row leaves the finals blank.
+    """
+    teams = payload.get("teams") or []
+    f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
+    if not any(t.get("final_source") == "broken" for t in teams) or not f.is_file():
+        return
+    names = {t.get("team") for t in teams}
+    rows = (
+        pl.read_parquet(f)
+        .filter(
+            pl.col("date") == str(payload.get("game_date"))[:10],
+            pl.col("away_team").is_in(list(names)) & pl.col("home_team").is_in(list(names)),
+            pl.col("away_team") != pl.col("home_team"),
+        )
+        .unique("contest_id")
+    )
+    finals = [
+        {r["away_team"]: _int(r["away_team_score"]), r["home_team"]: _int(r["home_team_score"])}
+        for r in rows.iter_rows(named=True)
+    ]
+    if len(finals) > 1:
+        runs = dict.fromkeys(names, 0)
+        for r in payload["pbp"]:
+            if r["batting"] in runs:
+                runs[r["batting"]] += r["runs_scored"] or 0
+        short = [[(x[n] if x[n] is not None else -1) - runs[n] for n in names] for x in finals]
+        finals = [x for x, s in zip(finals, short) if min(s) >= 0 and sum(s) <= 1]
+    if len(finals) != 1 or None in finals[0].values():
+        log.warning("%s: no one schedule row for its final, left blank", payload.get("game_key"))
+        return
+    for t in teams:
+        if t.get("final_source") == "broken":
+            t |= {"final": finals[0][t["team"]], "final_source": "schedule"}
 
 
 def iter_payloads(
@@ -643,6 +686,7 @@ def build_season(
         # The stored labels are as old as the payload; publish the installed parser's.
         plays = relabel_plays(payload.get("pbp") or [])
         payload["pbp"] = drop_inning_totals(plays).to_dicts()
+        _fill_broken_final(payload, root, season)
         for name, schema in (
             ("pbp", PBP_SCHEMA),
             ("linescore", LINESCORE_SCHEMA),
