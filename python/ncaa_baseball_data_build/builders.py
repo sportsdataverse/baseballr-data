@@ -246,8 +246,8 @@ def _fill_broken_final(payload: "dict[str, Any]", root: Path, season: int) -> No
     """Give a game whose finals were a broken score the finals of its schedule game.
 
     That game has the same date, both teams, and scores the runs in the play text allow: no team has
-    more runs than its score, and together they are at most one short (a run the page does not
-    print). The runs tell the games of a doubleheader apart, and stop a wrong match when the
+    more runs than its score, and together they are at most one short (a run the page or the
+    parser misses). The runs tell the games of a doubleheader apart, and stop a wrong match when the
     schedule lacks the real game. No such game, or two with different scores, leaves the finals blank.
     """
     teams = payload.get("teams") or []

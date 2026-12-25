@@ -711,7 +711,7 @@ def test_a_broken_final_comes_from_the_one_schedule_game_that_fits(
         pl.DataFrame(listed, infer_schema_length=None).write_parquet(f)
     bats = ["Reds"] * 22 + ["Blues"]
     payload = {
-        "game_date": "02/08/2020",
+        "game_date": "02/08/2020 TBA",
         "teams": [
             {"team": "Reds", "home_away": "away", "final": 23, "final_source": source.split()[0]},
             {"team": "Blues", "home_away": "home", "final": 0, "final_source": source.split()[-1]},
@@ -721,6 +721,10 @@ def test_a_broken_final_comes_from_the_one_schedule_game_that_fits(
             for n, b in enumerate(bats, 1)
         ],
     }
+    payload["pbp"].append({"batting": None, "runs_scored": 1, "score_away": 24, "score_home": 0})
+    payload["pbp"].append(
+        {"batting": "Reds", "runs_scored": None, "score_away": 25, "score_home": 0}
+    )
     builders._blank_broken_score(payload)
     builders._fill_broken_final(payload, tmp_path, 2020)
     assert tuple(team["final"] for team in payload["teams"]) == finals
