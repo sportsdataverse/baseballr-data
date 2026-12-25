@@ -175,6 +175,73 @@ def _legacy_id(payload: "dict[str, Any]") -> "int | None":
     return _int(key[1:]) if gid is None and key.startswith("g") else gid
 
 
+def _from_schedule(payload: "dict[str, Any]", root: Path, season: int) -> None:
+    """Give a legacy payload stored without season, date, teams or half innings what the schedule says.
+
+    A schedule names home and away, not who batted first, so ``inning_top_bot`` is filled only when
+    the plays agree: the away team bats first in every inning. Of the 36 games one disagrees
+    (g4573992, where the home team batted first throughout) and keeps its halves blank.
+    ``away`` is the team that batted first, as in every other legacy payload.
+    """
+    f = root / "ncaa" / "schedules" / "parquet" / f"ncaa_baseball_schedule_{season}.parquet"
+    frame = pl.read_parquet(f)
+    row = frame.filter(
+        pl.col("game_pbp_id").cast(pl.Int64, strict=False) == _legacy_id(payload)
+    ).row(0, named=True)
+    payload["season"] = season
+    payload["game_date"] = payload.get("game_date") or row.get("date")
+    sides = [(row.get(f"{s}_team"), _int(row.get(f"{s}_team_score"))) for s in ("away", "home")]
+    plays = payload["pbp"]
+    first: "dict[Any, Any]" = {}
+    for r in plays:
+        first.setdefault(r.get("inning"), r.get("batting"))
+    if {r.get("batting") for r in plays} != {team for team, _ in sides}:
+        log.warning("%s: the schedule's teams are not the plays' teams", payload.get("game_key"))
+        return
+    if set(first.values()) == {sides[0][0]}:
+        for r in plays:
+            r["inning_top_bot"] = "top" if r["batting"] == sides[0][0] else "bot"
+    elif set(first.values()) == {sides[1][0]}:
+        sides.reverse()
+    payload["teams"] = [
+        {"team": team, "home_away": side, "final": final, "final_source": "schedule"}
+        for side, (team, final) in zip(("away", "home"), sides)
+    ]
+
+
+#: Seasons whose broken running scores are blanked. 2023 and 2024 have such games too.
+BROKEN_SCORE_SEASONS = range(2020, 2023)
+
+
+def _score_counts_plays(rows: "list[dict]") -> bool:
+    """Whether the page's running score counts plays instead of runs: it rises on over half of them.
+
+    Measured on every live season: it rises on 71% or more of a broken game's plays, and on 29% or
+    less in every other game, including all 58,347 whose score ends on the schedule's final. Under
+    20 plays decide nothing.
+    """
+    totals = [
+        r["score_away"] + r["score_home"]
+        for r in rows
+        if r.get("score_away") is not None and r.get("score_home") is not None
+    ]
+    rises = sum(b > a for a, b in zip([0, *totals], totals))
+    return len(totals) >= 20 and rises * 2 > len(totals)
+
+
+def _blank_broken_score(payload: "dict[str, Any]") -> None:
+    """Null a running score that counts plays, and a final taken from it. Plays and labels stay."""
+    rows = payload.get("pbp") or []
+    if not _score_counts_plays(rows):
+        return
+    log.warning("%s: running score counts plays, blanked", payload.get("game_key"))
+    for r in rows:
+        r["score_away"] = r["score_home"] = None
+    for team in payload.get("teams") or []:
+        if team.get("final_source", "score_column") == "score_column":
+            team["final"] = None
+
+
 def iter_payloads(
     root: Path,
     season: int,
@@ -241,7 +308,7 @@ def iter_payloads(
             and _legacy_id(payload) in legacy_ids
             and _has_plays(payload)
         ):
-            payload["season"] = season
+            _from_schedule(payload, root, season)
         if payload.get("season") != season:
             continue
         cid = payload.get("contest_id")
@@ -536,6 +603,8 @@ def build_season(
     keep = division_contest_ids(root, season, divisions) if divisions else None
     for payload in iter_payloads(root, season, keep):
         n_payloads += 1
+        if season in BROKEN_SCORE_SEASONS:
+            _blank_broken_score(payload)
         # The stored labels are as old as the payload; publish the installed parser's.
         payload["pbp"] = relabel_plays(payload.get("pbp") or []).to_dicts()
         for name, schema in (

@@ -464,6 +464,94 @@ def test_a_legacy_game_without_a_season_takes_it_from_the_schedule(tree: Path) -
     assert "g4400002" not in _frames(tree)["games"]["game_key"].to_list()
 
 
+def _schedule_row(tree: Path, away: str, home: str) -> None:
+    """The schedule row of 4400002, as the committed files write one."""
+    pl.DataFrame(
+        {
+            "date": ["02/08/2020"],
+            "away_team": [away],
+            "away_team_score": [2],
+            "home_team": [home],
+            "home_team_score": [1],
+            "contest_id": [7100002],
+            "game_pbp_id": [4400002],
+        }
+    ).write_parquet(tree / f"ncaa/schedules/parquet/ncaa_baseball_schedule_{LEGACY_SEASON}.parquet")
+
+
+@pytest.mark.parametrize(
+    ("away", "home", "halves", "teams"),
+    [
+        ("Reds", "Blues", ["top", "bot", "top"], ["Reds", 2, "Blues", 1]),
+        ("Blues", "Reds", [None] * 3, ["Reds", 1, "Blues", 2]),  # the home team batted first
+        ("Reds", "Greens", [None] * 3, [None, None, None, None]),  # not the teams in the plays
+    ],
+)
+def test_a_game_without_a_date_takes_date_and_halves_from_the_schedule(
+    tree: Path, away: str, home: str, halves: list, teams: list
+) -> None:
+    _recaptured_tree(tree)
+    _schedule_row(tree, away, home)
+    row = _pbp_row("g4400002", 1, 0, 0) | {"inning_top_bot": None}
+    bats = [(1, "Reds"), (1, "Blues"), (2, "Reds")]
+    p = _legacy_payload(4400002) | {
+        "season": None,
+        "game_date": None,
+        "teams": [{"team": None, "home_away": s, "final": None} for s in ("away", "home")],
+        "pbp": [
+            row | {"inning": i, "batting": b, "play_number": n} for n, (i, b) in enumerate(bats)
+        ],
+    }
+    _write_payload(tree, p)
+    out = _frames(tree)
+    game = out["pbp"].filter(pl.col("game_key") == "4400002")
+    assert game["inning_top_bot"].to_list() == halves
+    assert game["game_date"].unique().to_list() == ["02/08/2020"]
+    got = out["games"].filter(pl.col("game_key") == "4400002")
+    assert list(got.select("away_team", "away_final", "home_team", "home_final").row(0)) == teams
+
+
+def _scores(totals: "list[int]") -> "list[dict]":
+    return [_pbp_row("g1", i, n, 0) for i, n in enumerate(totals)]
+
+
+def test_a_running_score_is_broken_only_when_it_counts_plays() -> None:
+    from ncaa_baseball_data_build.builders import _score_counts_plays
+
+    assert _score_counts_plays(_scores(list(range(1, 41))))  # up on every play
+    assert _score_counts_plays(
+        _scores([i * 71 // 100 for i in range(1, 101)])
+    )  # the least broken one
+    assert not _score_counts_plays(
+        _scores([i * 29 // 100 for i in range(1, 101)])
+    )  # the wildest real one
+    assert not _score_counts_plays(_scores([0] * 40))  # never filled in
+    assert not _score_counts_plays(_scores([1]))  # one play decides nothing
+    assert not _score_counts_plays([r | {"score_away": None} for r in _scores(list(range(40)))])
+
+
+def test_a_broken_running_score_is_blanked_and_nothing_else(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ncaa_baseball_data_build import builders
+
+    _recaptured_tree(tree)
+    p = _legacy_payload(4400002)
+    p["pbp"] = [r | {"contest_id": "4400002"} for r in _scores(list(range(1, 41)))]
+    p["teams"][0]["final_source"] = "schedule"
+    p["teams"][1]["final_source"] = "score_column"
+    _write_payload(tree, p)
+    before = _frames(tree)  # the season is outside BROKEN_SCORE_SEASONS: nothing is blanked
+    assert before["pbp"].filter(pl.col("game_key") == "4400002")["score_away"].to_list()[-1] == 40
+    monkeypatch.setattr(builders, "BROKEN_SCORE_SEASONS", (LEGACY_SEASON,))
+    after = _frames(tree)
+    changed = pl.col("game_key") == "4400002"
+    blank = [pl.when(~changed).then(c).alias(c) for c in ("score_away", "score_home")]
+    assert after["pbp"].equals(before["pbp"].with_columns(blank))
+    final = after["games"].filter(pl.col("game_key") == "4400002")
+    assert final.select("away_final", "home_final").row(0) == (3, None)  # the schedule's stays
+
+
 def test_string_game_pbp_id_still_matches_its_recaptured_game(tree: Path, tmp_path: Path) -> None:
     _recaptured_tree(tree)
     legacy = _legacy_payload(4400001)
