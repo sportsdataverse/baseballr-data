@@ -348,8 +348,11 @@ def _recaptured_tree(root: Path) -> None:
     pl.DataFrame(
         {
             "year": [LEGACY_SEASON] * 2,
+            "date": ["02/01/2020", "02/02/2020"],
             "home_team": ["Old Home"] * 2,
+            "home_team_score": [5, 5],
             "away_team": ["Old Away"] * 2,
+            "away_team_score": [3, 3],
             "contest_id": [7100001, 7100002],
             "game_pbp_id": [4400001, 4400002],
         }
@@ -665,6 +668,84 @@ def test_only_a_line_of_totals_is_an_inning_total() -> None:
     for column, value in labels.items():
         with pytest.raises(ValueError, match="labeled as a play"):
             drop_inning_totals(total.with_columns(pl.lit(value).alias(column)))
+
+
+_FITS = ("Reds", 2, "Blues", 1)  # exactly the runs in the plays
+
+
+@pytest.mark.parametrize(
+    ("rows", "source", "finals"),
+    [
+        ([_FITS], "score_column", (2, 1)),
+        ([("Blues", 1, "Reds", 2)], "score_column", (2, 1)),  # the schedule swaps the sides
+        ([("Reds", 2, "Blues", 2)], "score_column", (2, 2)),  # the plays are one run short
+        ([("Reds", 0, "Blues", 6), _FITS], "score_column", (2, 1)),  # two games that day
+        ([_FITS, _FITS], "score_column", (2, 1)),  # one game listed twice
+        ([_FITS, ("Reds", None, "Blues", None)], "score_column", (2, 1)),
+        ([_FITS, ("Reds", 2, "Blues", 2)], "score_column", (None, None)),  # both fit
+        ([("Reds", 3, "Blues", 2)], "score_column", (None, None)),  # two runs short
+        ([("Reds", 1, "Blues", 3)], "score_column", (None, None)),  # one team has more in the plays
+        ([("Reds", None, "Blues", 1)], "score_column", (None, None)),
+        ([("Reds", 2, "Greens", 1)], "score_column", (None, None)),
+        ([], "score_column", (None, None)),
+        (None, "score_column", (None, None)),  # no schedule file
+        ([_FITS], "linescore", (23, 0)),  # not a broken final: never touched
+        ([_FITS], "schedule", (23, 0)),
+        ([_FITS], "score_column linescore", (2, 0)),  # only one of the two is broken
+    ],
+)
+def test_a_broken_final_comes_from_the_one_schedule_game_that_fits(
+    rows: "list | None", source: str, finals: tuple, tmp_path: Path
+) -> None:
+    from ncaa_baseball_data_build import builders
+
+    names = ("away_team", "away_team_score", "home_team", "home_team_score")
+    if rows is not None:
+        # contest_id is null, as in 12,202 rows of the 2023 schedule
+        listed = [{"date": "02/08/2020", "contest_id": None} | dict(zip(names, r)) for r in rows]
+        listed.append(
+            {"date": "02/09/2020", "contest_id": 9} | dict(zip(names, ("Reds", 2, "Blues", 2)))
+        )
+        f = tmp_path / "ncaa/schedules/parquet/ncaa_baseball_schedule_2020.parquet"
+        f.parent.mkdir(parents=True)
+        pl.DataFrame(listed, infer_schema_length=None).write_parquet(f)
+    bats = ["Reds"] * 22 + ["Blues"]
+    payload = {
+        "game_date": "02/08/2020 TBA",
+        "teams": [
+            {"team": "Reds", "home_away": "away", "final": 23, "final_source": source.split()[0]},
+            {"team": "Blues", "home_away": "home", "final": 0, "final_source": source.split()[-1]},
+        ],
+        "pbp": [
+            {"batting": b, "runs_scored": int(n in (1, 2, 23)), "score_away": n, "score_home": 0}
+            for n, b in enumerate(bats, 1)
+        ],
+    }
+    payload["pbp"].append({"batting": None, "runs_scored": 1, "score_away": 24, "score_home": 0})
+    payload["pbp"].append(
+        {"batting": "Reds", "runs_scored": None, "score_away": 25, "score_home": 0}
+    )
+    builders._blank_broken_score(payload)
+    builders._fill_broken_final(payload, tmp_path, 2020)
+    assert tuple(team["final"] for team in payload["teams"]) == finals
+
+
+def test_a_season_build_fills_a_broken_final(tree: Path) -> None:
+    _recaptured_tree(tree)
+    text = ["Lee homered.", "Lee homered."] + ["Lee walked."] * 28
+    p = _with_plays(_legacy_payload(4400002), text)
+    for n, row in enumerate(p["pbp"], 1):
+        row |= {"batting": "Old Away", "score_away": n, "score_home": 0}
+    for team, name, final in zip(p["teams"], ("Old Away", "Old Home"), (30, 0)):
+        team |= {"team": name, "final": final, "final_source": "score_column"}
+    p["game_date"] = "02/02/2020"
+    _write_payload(tree, p)
+    f = tree / f"ncaa/schedules/parquet/ncaa_baseball_schedule_{LEGACY_SEASON}.parquet"
+    pl.read_parquet(f).with_columns(
+        away_team_score=pl.lit(2), home_team_score=pl.lit(1)
+    ).write_parquet(f)
+    game = _frames(tree)["games"].filter(pl.col("game_key") == "4400002")
+    assert game.select("away_final", "home_final").row(0) == (2, 1)
 
 
 def test_relabel_blanks_a_broken_running_score_and_nothing_else() -> None:
