@@ -210,10 +210,6 @@ def _from_schedule(payload: "dict[str, Any]", root: Path, season: int) -> None:
     ]
 
 
-#: Seasons whose broken running scores are blanked. 2023 and 2024 have such games too.
-BROKEN_SCORE_SEASONS = range(2020, 2023)
-
-
 def _score_counts_plays(rows: "list[dict]") -> bool:
     """Whether the page's running score counts plays instead of runs: it rises on over half of them.
 
@@ -548,7 +544,8 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     """A built season pbp frame with its labels read again, and the rows changed per column.
 
     Works from the committed ``ncaa/pbp/parquet`` file, so it needs neither the raw pages nor the
-    parsed payloads. Rows, order, column order and every non-label column stay as they were.
+    parsed payloads. Rows, order, column order and every non-label column stay as they were, except
+    that a running score that counts plays is blanked, as in :func:`build_season`.
 
     Raises:
         ValueError: A game's rows are not next to each other, a column the page itself gives would
@@ -557,6 +554,17 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     runs = df.get_column("game_key").rle().struct.unnest()
     if runs.get_column("value").n_unique() != runs.height:
         raise ValueError("a game's plays are not next to each other")
+    scores = [pl.col("score_away"), pl.col("score_home")]
+    broken = [
+        key
+        for (key,), game in df.select("game_key", *scores).group_by(["game_key"])
+        if _score_counts_plays(game.to_dicts())
+    ]
+    is_broken = pl.col("game_key").is_in(broken) & pl.any_horizontal(
+        s.is_not_null() for s in scores
+    )
+    n_blanked = df.filter(is_broken).height
+    df = df.with_columns(pl.when(~is_broken).then(s).name.keep() for s in scores)
     base = df.select(PBP_BASE_COLUMNS)
     parts, start = [], 0
     for n in runs.get_column("len"):
@@ -576,6 +584,9 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     if after < before:
         raise ValueError(f"runs add up to the final in {after} games, {before} before")
     log.info("runs add up to the final in %d games (%d before)", after, before)
+    if n_blanked:
+        log.warning("running score counts plays, blanked: %s", sorted(broken))
+        changed |= {"score_away": n_blanked, "score_home": n_blanked}
     return out, changed
 
 
@@ -606,8 +617,7 @@ def build_season(
     keep = division_contest_ids(root, season, divisions) if divisions else None
     for payload in iter_payloads(root, season, keep):
         n_payloads += 1
-        if season in BROKEN_SCORE_SEASONS:
-            _blank_broken_score(payload)
+        _blank_broken_score(payload)
         # The stored labels are as old as the payload; publish the installed parser's.
         payload["pbp"] = relabel_plays(payload.get("pbp") or []).to_dicts()
         for name, schema in (

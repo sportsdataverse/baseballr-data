@@ -563,6 +563,19 @@ def test_a_game_without_a_date_takes_date_and_halves_from_the_schedule(
     assert list(got.select("away_team", "away_final", "home_team", "home_final").row(0)) == teams
 
 
+def test_halves_stay_blank_when_the_away_team_does_not_always_bat_first(tree: Path) -> None:
+    _recaptured_tree(tree)
+    _schedule_row(tree, "Reds", "Blues")
+    row = _pbp_row("g4400002", 1, 0, 0) | {"inning_top_bot": None}
+    bats = [(1, "Reds"), (1, "Blues"), (2, "Blues"), (2, "Reds")]
+    pbp = [row | {"inning": i, "batting": b, "play_number": n} for n, (i, b) in enumerate(bats, 1)]
+    dated = {"season": None, "game_date": "02/09/2020", "pbp": pbp}
+    _write_payload(tree, _legacy_payload(4400002) | dated)
+    game = _frames(tree)["pbp"].filter(pl.col("game_key") == "4400002")
+    assert game["inning_top_bot"].to_list() == [None] * 4
+    assert game["game_date"].unique().to_list() == ["02/09/2020"]  # its own date wins
+
+
 def _scores(totals: "list[int]") -> "list[dict]":
     return [_pbp_row("g1", i, n, 0) for i, n in enumerate(totals)]
 
@@ -593,15 +606,29 @@ def test_a_broken_running_score_is_blanked_and_nothing_else(
     p["teams"][0]["final_source"] = "schedule"
     p["teams"][1]["final_source"] = "score_column"
     _write_payload(tree, p)
-    before = _frames(tree)  # the season is outside BROKEN_SCORE_SEASONS: nothing is blanked
-    assert before["pbp"].filter(pl.col("game_key") == "4400002")["score_away"].to_list()[-1] == 40
-    monkeypatch.setattr(builders, "BROKEN_SCORE_SEASONS", (LEGACY_SEASON,))
     after = _frames(tree)
+    monkeypatch.setattr(builders, "_blank_broken_score", lambda payload: None)
+    before = _frames(tree)
     changed = pl.col("game_key") == "4400002"
     blank = [pl.when(~changed).then(c).alias(c) for c in ("score_away", "score_home")]
+    assert before["pbp"].filter(changed)["score_away"].to_list()[-1] == 40
     assert after["pbp"].equals(before["pbp"].with_columns(blank))
-    final = after["games"].filter(pl.col("game_key") == "4400002")
+    final = after["games"].filter(changed)
     assert final.select("away_final", "home_final").row(0) == (3, None)  # the schedule's stays
+
+
+def test_relabel_blanks_a_broken_running_score_and_nothing_else() -> None:
+    from ncaa_baseball_data_build.builders import relabel_plays, relabel_season
+
+    games = [relabel_plays(_scores(t)) for t in (list(range(1, 41)), [i // 10 for i in range(40)])]
+    df = pl.concat(g.with_columns(game_key=pl.lit(k)) for g, k in zip(games, ("broken", "fine")))
+    out, changed = relabel_season(df)
+    assert changed == {"score_away": 40, "score_home": 40}  # so the season is written
+    fine = pl.col("game_key") == "fine"
+    blank = [pl.when(fine).then(c).alias(c) for c in ("score_away", "score_home")]
+    assert out.equals(df.with_columns(blank))
+    again, changed = relabel_season(out)
+    assert again.equals(out) and not changed
 
 
 def test_string_game_pbp_id_still_matches_its_recaptured_game(tree: Path, tmp_path: Path) -> None:
