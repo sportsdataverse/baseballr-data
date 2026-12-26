@@ -94,7 +94,7 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     in-progress season's file to pick up new games.
 
     ``scheduled_innings`` is each game's scheduled length from the same schedule
-    response (7 for the doubleheaders of 2020 and 2021); the pbp does not carry it.
+    response (7 for most doubleheader games of 2020 and 2021); the pbp does not carry it.
     With ``SDV_MLB_RAW_ROOT`` set, a finished season comes from the raw store
     instead (:mod:`mlb_model_publish.raw_store`).
     """
@@ -166,8 +166,8 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
 
     Checks the inputs first (the columns the seat is read from), then the output: in a rule
     season every half-inning past the game's scheduled length must start in ``_2_``/0, and a
-    completed season must have some. The length is ``scheduled_innings``: 7 for the
-    doubleheaders of 2020 and 2021, whose extra innings start in the 8th, and 9 where the pull
+    completed season must have some. The length is ``scheduled_innings``: 7 for most
+    doubleheader games of 2020 and 2021, whose extras start in the 8th, and 9 where the pull
     does not carry it (:func:`game_results` refuses such a pull of those two seasons).
 
     Zero tolerance, on purpose: in the 2026-11-26 rebuild every half-inning from the 10th on
