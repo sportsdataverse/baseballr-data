@@ -21,6 +21,17 @@
 #   NCAAB_SEASON   override the resolved season   (default: current calendar yr)
 #   NCAAB_MAX      per-run capture cap            (default 200; stage 02's own
 #                  "not yet captured" filter makes re-runs free)
+#   NCAAB_SCOREBOARD_DAYS  days of D-I scoreboards to read, up to yesterday
+#                  (default 4; 0 = off)
+#
+# DISCOVERY: a team page links a game only once it is played, and stage 01 never
+# fetches a saved page again. Without the scoreboard step the season stays at
+# the day its pages were first saved, and stage 02 finds no new game all spring.
+# The step fetches again only the pages of D-I teams missing a game that the
+# scoreboards list, so a missed night is made up by the next one. A longer gap:
+#   bash scripts/run_01_schedules_scrape.sh --season 2027 --division 1 --scoreboard-days 30
+# D-II/III pages are not refreshed here (their games are not captured nightly):
+# run the same line with --division 2 and 3 before publishing a season's schedule.
 #
 # SAFE RATE: stage 02's README governs -- ONE worker here, never --shard fan-out
 # from cron. run_backfill_all.sh shards only because it replays whole seasons.
@@ -43,16 +54,21 @@ export PYTHONIOENCODING=utf-8
 
 SEASON="${NCAAB_SEASON:-$(date -u +%Y)}"
 MAX="${NCAAB_MAX:-200}"
+SCOREBOARD_DAYS="${NCAAB_SCOREBOARD_DAYS:-4}"
 
 LOG="logs/daily_ncaa_baseball_$(date -u +%Y%m%d).log"
 mkdir -p logs
 {
-  echo "[$(date -u '+%F %T')Z] daily ncaa baseball start: season=${SEASON} max=${MAX} vendor=${NCAA_VENDOR}"
+  echo "[$(date -u '+%F %T')Z] daily ncaa baseball start: season=${SEASON} max=${MAX} scoreboard_days=${SCOREBOARD_DAYS} vendor=${NCAA_VENDOR}"
   rc_total=0
 
   # One dead stage does not stop its siblings -- a failed roster scrape must not
   # cost the night's pbp. Each failure is recorded and surfaces in the exit code.
   bash scripts/run_01_schedules_scrape.sh --season "${SEASON}" || { echo "WARN schedules rc=$?"; rc_total=1; }
+  if [ "${SCOREBOARD_DAYS}" != 0 ]; then
+    bash scripts/run_01_schedules_scrape.sh --season "${SEASON}" --division 1 --scoreboard-days "${SCOREBOARD_DAYS}" \
+      || { echo "WARN scoreboard discovery rc=$?"; rc_total=1; }
+  fi
   bash scripts/run_02_games_scrape.sh    --season "${SEASON}" --max "${MAX}" || { echo "WARN capture rc=$?"; rc_total=1; }
   # 06 before 03, as in run_backfill_all.sh: the parse stamps espn_game_id from it.
   # ESPN scoreboard only (cached per day under ncaa/xwalk/espn_scoreboard/).
