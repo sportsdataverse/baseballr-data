@@ -72,6 +72,13 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      # Moves uv.lock to sportsdataverse-py's newest main, and commits and pushes it, before the
+      # install below. It fails open: if any of that breaks, the old pin stays and the job goes on.
+      - name: Refresh the sportsdataverse-py lock
+        uses: sportsdataverse/.github/actions/sdv-lock-refresh@main
+        with:
+          push: ${{ !inputs.dry_run }}  # a dry run pushes nothing
+
       - name: Sync deps
         run: uv sync --frozen --all-extras --all-groups
 

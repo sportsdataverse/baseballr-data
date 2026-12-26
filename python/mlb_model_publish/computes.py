@@ -94,7 +94,7 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     in-progress season's file to pick up new games.
 
     ``scheduled_innings`` is each game's scheduled length from the same schedule
-    response (7 for the doubleheaders of 2020 and 2021); the pbp does not carry it.
+    response (7 for most doubleheader games of 2020 and 2021); the pbp does not carry it.
     With ``SDV_MLB_RAW_ROOT`` set, a finished season comes from the raw store
     instead (:mod:`mlb_model_publish.raw_store`).
     """
@@ -165,13 +165,17 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
     """Refuse a rule-era build in which an extra half-inning opens without its runner on 2nd.
 
     Checks the inputs first (the columns the seat is read from), then the output: in a rule
-    season every half-inning from the 10th on must start in ``_2_``/0, and a completed season
-    must have some. Zero tolerance, on purpose: in the 2026-11-26 rebuild every one opened
-    on 2nd (2020-2026: 194, 600, 602, 554, 604, 602 and 570 extra half-innings), so a miss
-    means the input or the seat broke, not noise. If a real statsapi defect ever
-    trips it, allowlist that game_id here with the reason; do not loosen it to a share.
-    The 8th and 9th of a 2020-2021 seven-inning doubleheader also carry the runner but are
-    not checked.
+    season every half-inning past the game's scheduled length must start in ``_2_``/0, and a
+    completed season must have some. The length is ``scheduled_innings``: 7 for most
+    doubleheader games of 2020 and 2021, whose extras start in the 8th, and 9 where the pull
+    does not carry it (:func:`game_results` refuses such a pull of those two seasons).
+
+    Zero tolerance, on purpose: in the 2026-11-26 rebuild every half-inning from the 10th on
+    opened on 2nd (2020-2026: 194, 600, 602, 554, 604, 602 and 570), and so did every one in the
+    8th and 9th of a seven-inning game when all 26 that went past seven were read on 2026-12-26
+    (24 in 2020, 40 in 2021). A miss means the input or the seat broke, not noise. If a real
+    statsapi defect ever trips it, allowlist that game_id here with the reason; do not loosen it
+    to a share.
     """
     if season < AUTOMATIC_RUNNER_FIRST_SEASON:
         return
@@ -181,9 +185,13 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
             f"{season}: pbp lacks {missing}; the extra-inning automatic runner cannot be seated"
         )
     half = ["game_id", "inning", "half"]
+    extra = pl.col("inning") > 9
+    if "scheduled_innings" in pbp.columns:
+        length = pbp.group_by("game_id").agg(pl.col("scheduled_innings").max())
+        states = states.join(length, on="game_id", how="left", maintain_order="left")
+        extra = pl.col("inning") > pl.col("scheduled_innings").fill_null(9)
     opens = states.filter(
-        (pl.col("inning") >= 10)
-        & (pl.col("at_bat_index") == pl.col("at_bat_index").min().over(half))
+        extra & (pl.col("at_bat_index") == pl.col("at_bat_index").min().over(half))
     )
     # A full season has hundreds of extra half-innings; none means a broken or partial pull.
     # The current season can have none yet (early April), so only completed seasons count.
