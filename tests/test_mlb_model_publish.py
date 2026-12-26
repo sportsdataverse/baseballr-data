@@ -709,6 +709,40 @@ def test_automatic_runner_gate_refuses_extra_halves_opened_empty():
     computes.check_automatic_runner(pbp, unseated, computes.AUTOMATIC_RUNNER_FIRST_SEASON - 1)
 
 
+def _seven_inning_extras_pbp() -> pl.DataFrame:
+    """Two real seven-inning games (631674 of 2020, 632822 of 2021) that went to extras, beside
+    the nine-inning games of the 2023 fixture."""
+    seven = pl.read_parquet(
+        EXTRA_INNINGS_FIXTURE.with_name("pbp_seven_inning_extras_2020_2021.parquet")
+    ).with_columns(pl.col("about_at_bat_index").alias("at_bat_index"))
+    nine = _extra_innings_pbp().with_columns(scheduled_innings=pl.lit(9, dtype=pl.Int64))
+    return pl.concat([seven, nine], how="diagonal")
+
+
+@pytest.mark.parametrize("season", [2020, 2021])
+def test_automatic_runner_gate_checks_the_extra_innings_of_seven_inning_games(season):
+    """A seven-inning game's extras start in the 8th: 10 half-innings on top of the 6 of the
+    nine-inning games, whose own 8th and 9th open empty and are not extra."""
+    from mlb_model_publish import computes
+    from sportsdataverse.mlb.mlb_run_expectancy import pbp_base_out_states
+
+    pbp = _seven_inning_extras_pbp()
+    states = pbp_base_out_states(pbp)
+    computes.check_automatic_runner(pbp, states, season)
+
+    half = ["game_id", "inning", "half"]
+    first = pl.col("at_bat_index") == pl.col("at_bat_index").min().over(half)
+    for inning in (8, 9):
+        unseated = states.with_columns(
+            pl.when(first & (pl.col("inning") == inning))
+            .then(pl.lit("___"))
+            .otherwise("base_state")
+            .alias("base_state")
+        )
+        with pytest.raises(ValueError, match="4 of 16 extra half-innings"):
+            computes.check_automatic_runner(pbp, unseated, season)
+
+
 def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
     """compute_game_state on real pbp with the real sdv-py models. The 3 RE24-eligible extra
     half-openings (the tops of the 10th and 11th; bottoms of the 9th on are excluded) move from
