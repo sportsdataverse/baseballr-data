@@ -1159,18 +1159,27 @@ def test_postseason_games_join_mlb_wpa_and_move_nothing_else(monkeypatch):
         computes.compute_game_state(2023)
 
 
-def test_a_past_season_without_postseason_games_is_refused(monkeypatch):
+def test_a_season_that_is_over_must_have_postseason_games(monkeypatch):
     from datetime import date
 
     from mlb_model_publish import computes
 
+    class Clock(date):
+        now = date(2026, 10, 14)
+
+        @classmethod
+        def today(cls):
+            return cls.now
+
     monkeypatch.setattr(
         computes, "load_season_pbp", lambda season, cache_dir=None, **kw: pl.DataFrame()
     )
-    this_year = date.today().year
-    assert computes.postseason_wpa(this_year) is None  # April to September
-    with pytest.raises(ValueError, match="no postseason games"):
-        computes.postseason_wpa(this_year - 1)
+    monkeypatch.setattr(computes, "date", Clock)
+    assert computes.postseason_wpa(2026) is None
+    for season, today in ((2025, date(2026, 10, 14)), (2026, date(2026, 10, 15))):
+        Clock.now = today
+        with pytest.raises(ValueError, match="no postseason games found after"):
+            computes.postseason_wpa(season)
 
 
 def test_the_live_pull_asks_for_one_season_type(monkeypatch, tmp_path):

@@ -466,9 +466,10 @@ def postseason_wpa(season: int, *, cache_dir=None) -> pl.DataFrame | None:
 
     pbp = load_season_pbp(season, cache_dir=cache_dir, postseason=True)
     if pbp.height == 0:
-        # every season since 2015 has had a postseason: none in a past one is a broken pull
-        if season < date.today().year:
-            raise ValueError(f"{season}: no postseason games found in a completed season")
+        # Every season since 2015 had postseason games by then. None after it is a broken pull,
+        # and publishing it would take the postseason back out of the season's file.
+        if date.today() >= date(season, *REGULAR_SEASON_DONE):
+            raise ValueError(f"{season}: no postseason games found after the regular season")
         return None
     states = pbp_base_out_states(pbp)
     check_postseason_openings(states, season)
