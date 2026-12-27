@@ -127,6 +127,11 @@ def load_season_pbp(season: int, *, cache_dir=None, postseason: bool = False) ->
     }
     sleep = float(os.environ.get("SDV_MLB_STATSAPI_SLEEP", "0.2"))
     pbp = collect_statsapi_pbp(list(innings), sleep=sleep)
+    if postseason:
+        # the collector skips a game that answers without plays; in 30 to 50 games each one shows
+        lost = {str(pk) for pk in innings} - set(pbp["game_id"])
+        if lost:
+            raise ValueError(f"{season}: no plays for finished postseason games {sorted(lost)}")
     if pbp.height > 0:
         length = pl.DataFrame(
             {"game_id": [str(pk) for pk in innings], "scheduled_innings": list(innings.values())},

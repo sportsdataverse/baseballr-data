@@ -1193,9 +1193,27 @@ def test_the_live_pull_asks_for_one_season_type(monkeypatch, tmp_path):
         collected.append(pks)
         return _postseason_pbp().filter(pl.col("game_id") == "813032").drop("scheduled_innings")
 
+    real_collect = gsc.collect_statsapi_pbp
     monkeypatch.setattr(api_extra, "mlb_schedule", schedule)
     monkeypatch.setattr(gsc, "collect_statsapi_pbp", collect)
     pbp = computes.load_season_pbp(2025, cache_dir=tmp_path, postseason=True)
     assert (asked, collected) == (["F,D,L,W"], [[813032]])
     assert pbp["scheduled_innings"].unique().to_list() == [9]
+    assert [f.name for f in tmp_path.iterdir()] == ["statsapi_pbp_postseason_2025.parquet"]
+
+    # a finished game that comes back without plays must not go missing quietly
+    games = [
+        {"gamePk": pk, "scheduledInnings": 9, "status": {"codedGameState": "F"}}
+        for pk in (813032, 813033)
+    ]
+    monkeypatch.setattr(
+        api_extra, "mlb_schedule", lambda season, game_type: {"dates": [{"games": games}]}
+    )
+    with pytest.raises(ValueError, match=r"finished postseason games \['813033'\]"):
+        computes.load_season_pbp(2024, cache_dir=tmp_path, postseason=True)
+
+    # before October the schedule lists nothing finished: an empty frame, and no cache file
+    games.clear()
+    monkeypatch.setattr(gsc, "collect_statsapi_pbp", real_collect)
+    assert computes.load_season_pbp(2026, cache_dir=tmp_path, postseason=True).height == 0
     assert [f.name for f in tmp_path.iterdir()] == ["statsapi_pbp_postseason_2025.parquet"]
