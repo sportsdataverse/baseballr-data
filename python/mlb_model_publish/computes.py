@@ -143,7 +143,16 @@ def load_season_pbp(season: int, *, cache_dir=None, postseason: bool = False) ->
 
 
 #: state-bucket key shared by the WE table and the leverage-index table.
-_WE_KEY = ["inning_capped", "half", "base_state", "outs_start", "score_diff_bucket"]
+_WE_KEY = [
+    "inning_capped",
+    "half",
+    "base_state",
+    "outs_start",
+    "score_diff_bucket",
+    "scheduled_innings",
+]
+#: ``inning_capped`` of every inning past the scheduled ones.
+_EXTRA = 10
 
 #: A state bucket with fewer than this many observations is flagged ``thin``.
 #: DERIVED FROM OBSERVATION, not chosen: comparing each bucket's WE estimate
@@ -348,7 +357,7 @@ def check_wpa(wpa: pl.DataFrame, pbp: pl.DataFrame, states: pl.DataFrame, season
 #: leverage of about 0.86-0.9; the 2026-10 build put it at 0.41 because each PA was credited
 #: with the swing of the PA before it.
 LI_FIRST_PA_BAND = (0.75, 1.00)
-#: Bottom of the 9th-and-later, tied, bases empty, 0 out must be at least this multiple of the first PA.
+#: Bottom of the 9th, tied, bases empty, 0 out must be at least this multiple of the first PA.
 LI_LATE_OVER_FIRST_MIN = 1.5
 #: The plate-appearance-weighted mean leverage is 1.0 by construction.
 LI_MEAN_TOL = 1e-9
@@ -376,6 +385,7 @@ def check_leverage_index(li: pl.DataFrame, season: int) -> None:
     def at(inning: int, half: str) -> float:
         row = li.filter(
             (pl.col("inning_capped") == inning)
+            & (pl.col("scheduled_innings") == 9)
             & (pl.col("half") == half)
             & (pl.col("base_state") == "___")
             & (pl.col("outs_start") == 0)
@@ -413,29 +423,50 @@ def _published_we_table(season: int) -> pl.DataFrame:
         return pl.read_parquet(io.BytesIO(r.read()))
 
 
+def season_we_table(season: int, *, cache_dir=None) -> pl.DataFrame:
+    """One season's WE table, built from its plays."""
+    from sportsdataverse.mlb.mlb_run_expectancy import pbp_base_out_states
+    from sportsdataverse.mlb.mlb_win_expectancy import build_we_table
+
+    pbp = load_season_pbp(season, cache_dir=cache_dir)
+    states = pbp_base_out_states(pbp)
+    check_automatic_runner(pbp, states, season)
+    return build_we_table(states, game_results(pbp, season))
+
+
 def pooled_we_table(season: int, we_table: pl.DataFrame, *, fetch=None) -> pl.DataFrame:
     """The WE table pooled over every regular season in the pool, for the leverage index only.
 
     Win counts come back exactly from each table, ``wins = home_win_exp * (n + 1) - 0.5`` (the
     Laplace-1 smoothing of ``build_we_table``), are summed per bucket and re-smoothed the same way.
-    The building season contributes ``we_table``, its fresh build, in place of its published copy;
-    every other season is the published ``mlb_we_table_<s>``. A season that cannot be read raises,
-    so the pool is never silently smaller than its definition.
+    Extra innings are pooled only over seasons that opened them the way ``season`` did: with a
+    runner on 2nd from 2020 on, empty before. ``season`` contributes ``we_table``, its fresh
+    build, in place of its published copy; every other season is ``fetch(s)``, by default the
+    published ``mlb_we_table_<s>``. A season that cannot be read raises, so the pool is never
+    silently smaller than its definition, and so does one published before December 2026, whose
+    ``inning_capped`` 9 mixes the 9th with extra innings: rebuild every season in one run then.
     """
     fetch = fetch or _published_we_table
     last = max(LI_POOL_LAST_SEASON, season)
-    tables = [we_table if s == season else fetch(s) for s in range(LI_POOL_FIRST_SEASON, last + 1)]
     cols = [*_WE_KEY, "home_win_exp", "n"]
-    for t in tables:
+    runner = season >= AUTOMATIC_RUNNER_FIRST_SEASON
+    tables = []
+    for s in range(LI_POOL_FIRST_SEASON, last + 1):
+        t = we_table if s == season else fetch(s)
+        missing = [c for c in cols if c not in t.columns]
+        if missing:
+            raise ValueError(
+                f"the WE table of {s} has no {missing}: build all of "
+                f"{LI_POOL_FIRST_SEASON}:{last} in one run"
+            )
         for k in _WE_KEY:
             assert t.schema[k] == we_table.schema[k], (k, t.schema[k], we_table.schema[k])
-    stacked = pl.concat(
-        [t.select(cols).with_columns(pl.col("n").cast(pl.Int64)) for t in tables], how="vertical"
-    )
+        if (s >= AUTOMATIC_RUNNER_FIRST_SEASON) != runner:
+            t = t.filter(pl.col("inning_capped") < _EXTRA)
+        tables.append(t.select(cols).with_columns(pl.col("n").cast(pl.Int64)))
     return (
-        stacked.with_columns(
-            (pl.col("home_win_exp") * (pl.col("n") + 1) - 0.5).round(0).alias("wins")
-        )
+        pl.concat(tables, how="vertical")
+        .with_columns((pl.col("home_win_exp") * (pl.col("n") + 1) - 0.5).round(0).alias("wins"))
         .group_by(_WE_KEY)
         .agg(pl.col("wins").sum(), pl.col("n").sum())
         .with_columns(((pl.col("wins") + 0.5) / (pl.col("n") + 1)).alias("home_win_exp"))
@@ -480,7 +511,7 @@ def postseason_wpa(season: int, *, cache_dir=None) -> pl.DataFrame | None:
     return _season_wpa(pbp, states, season)
 
 
-def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
+def compute_game_state(season: int, *, cache_dir=None, fetch=None) -> dict[str, pl.DataFrame]:
     """RE24 matrix + WE state table + leverage index + per-play WE/WPA.
 
     Pulls the season's regular-season pbp ONCE (:func:`load_season_pbp`) and
@@ -493,6 +524,7 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
     ``thin`` flag (``n < THIN_BUCKET_N``) so a consumer can tell a
     well-estimated state from one backed by a handful of plate appearances --
     2020's short season was previously indistinguishable from a full one.
+    ``fetch(season)`` gives the other seasons' WE tables to :func:`pooled_we_table`.
     """
     from sportsdataverse.mlb.mlb_run_expectancy import (
         mlb_run_expectancy_matrix,
@@ -522,9 +554,9 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
     # the bucket count + thin flag carry straight over -- a high-LI state
     # backed by 6 plate appearances must be readable as such.
     # pooled WE for the swing; n stays this season's own PA count per bucket
-    li = leverage_index(states, pooled_we_table(season, we_table)).join(
-        we_table.select(*_WE_KEY, "n"), on=_WE_KEY, how="left"
-    )
+    li = leverage_index(
+        states, pooled_we_table(season, we_table, fetch=fetch), results=results
+    ).join(we_table.select(*_WE_KEY, "n"), on=_WE_KEY, how="left")
     # Both tables are built from the same `states` frame, so every leverage
     # bucket must find its count. A null here would silently produce a null
     # `thin` -- neither flagged nor cleared -- which is worse than either.

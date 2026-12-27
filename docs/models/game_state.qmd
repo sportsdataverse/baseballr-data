@@ -111,7 +111,7 @@ state bucket, how far apart are the same bucket's WE estimates in adjacent
 full seasons?
 
 ```{python}
-key = ["inning_capped", "half", "base_state", "outs_start", "score_diff_bucket"]
+key = ["inning_capped", "half", "base_state", "outs_start", "score_diff_bucket", "scheduled_innings"]
 frames = []
 for a in SEASONS[:-1]:
     b = a + 1
@@ -250,6 +250,12 @@ assert w.height > 0, "the win expectancy filter matched no rows"
 )
 ```
 
+Extra innings have rows of their own, `inning_capped` 10: from 2020 on they open
+with a runner on 2nd, so they are not the ninth inning played again. The
+seven-inning doubleheader games of 2020 and 2021 have their own rows too,
+`scheduled_innings` 7. Tables from before the December 2026 rebuild mix both into
+the nine-inning rows.
+
 The surface fans out with innings exactly as it should: a one-run home lead
 going into the second is worth ~60%, the same lead going into the ninth ~87%. The publish gate
 validates the derived per-PA WPA against statsapi's own win probability at
@@ -296,7 +302,10 @@ higher (~1.4 in 2024) because high-leverage states are numerous but seldom
 occur — so a naive `mean(leverage_index) == 1` check looks like a bug and is
 not one. Bucket-level LI is also noisier than the WE it derives from (it is a
 second moment of the same counts), which is exactly why the `thin` flag
-travels with it.
+travels with it. The swings are read from one WE table pooled over the 2015 to
+2026 regular seasons, extra innings only over the seasons with the same rule for
+them, and a seven-inning game is read as the nine-inning one with as many innings
+left.
 
 ## Evaluation — the WPA accounting identity
 

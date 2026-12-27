@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import subprocess
 
@@ -96,7 +97,18 @@ def _make_compute(cmd: str, args):
 
     cache = getattr(args, "statcast_cache", None)
     if cmd == "game-state":
-        return computes.compute_game_state
+        seasons = _seasons(args.seasons)
+        if len(seasons) == 1:
+            return computes.compute_game_state
+
+        # A range pools the WE tables it is building, not the copies it is about to replace.
+        @functools.cache
+        def we_table(season: int):
+            if season in seasons:
+                return computes.season_we_table(season)
+            return computes._published_we_table(season)
+
+        return lambda season: computes.compute_game_state(season, fetch=we_table)
     if cmd == "fielding":
         return lambda season: computes.compute_fielding(season, cache_dir=cache)
     if cmd == "pitching":
