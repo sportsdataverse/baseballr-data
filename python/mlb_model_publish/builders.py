@@ -133,7 +133,7 @@ def build_tag(
 _CARD_META = {
     "mlb_game_state": {
         "grain": "re24_matrix: one row per base-out state; we_table + leverage_index: one row per state bucket; wpa: one row per plate appearance",
-        "source": "sdv-py mlb_run_expectancy / mlb_win_expectancy over statsapi.mlb.com regular-season pbp",
+        "source": "sdv-py mlb_run_expectancy / mlb_win_expectancy over statsapi.mlb.com pbp: regular season, plus the postseason in wpa",
         "gates": {
             "re24_vs_tango_max_abs_diff": 0.05,
             "wpa_spearman_vs_statsapi_wp": 0.95,
@@ -142,7 +142,7 @@ _CARD_META = {
         },
         "notes": [
             "Game results derive from each game's terminal result_*_score --"
-            " one statsapi pull per season, no second surface.",
+            " one statsapi pull per season and season type, no second surface.",
             "Leverage index IS published (mlb_leverage_index): the mean |delta WE|"
             " that a plate appearance starting in each state causes (the game's"
             " result after its last PA), with WE read from one table pooled over"
@@ -152,6 +152,12 @@ _CARD_META = {
             " its own row made, in P(home win). Its win expectancies come from the"
             " run distribution of the 24 base-out states (two equal teams, every"
             " game starts at 0.5), not from we_table.",
+            "wpa holds the regular season and the postseason (game_type F/D/L/W), the"
+            " postseason since 2026-12-27; mlb_pbp's `game_type` tells them apart (`game_id`"
+            " here is its `game_pk` as text). Postseason games are scored on their own and"
+            " pass the same checks, and their extra innings have no automatic runner. While a"
+            " postseason is being played its values can still move by about 0.001."
+            " re24_matrix, we_table and leverage_index are regular season only.",
             "we_table and leverage_index carry the bucket count `n` and a `thin`"
             " flag (n < 50). The threshold is measured, not chosen: pooled"
             " adjacent-season disagreement in the WE estimate is .0586 mean"

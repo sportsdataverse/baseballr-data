@@ -84,8 +84,12 @@ def _pbp_cache_dir() -> Path:
     return Path(os.environ.get("SDV_MLB_STATSAPI_CACHE", ".mlb_statsapi_cache"))
 
 
-def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
-    """One regular-season statsapi pbp pull (final games only), cached as parquet.
+def load_season_pbp(season: int, *, cache_dir=None, postseason: bool = False) -> pl.DataFrame:
+    """One season's statsapi pbp (final games only), cached as parquet.
+
+    Regular season by default; ``postseason=True`` pulls the wild card games through the World
+    Series instead, into a cache file of its own. A season whose postseason has not begun gives
+    an empty frame, which is not cached.
 
     The game_state analogue of :func:`load_season_pitches`: a season is
     ~2,430 games at ``SDV_MLB_STATSAPI_SLEEP`` pacing (default 0.2s/game), so
@@ -100,19 +104,19 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     """
     cache = Path(cache_dir) if cache_dir else _pbp_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    f = cache / f"statsapi_pbp_{season}.parquet"
+    f = cache / f"statsapi_pbp_{'postseason_' if postseason else ''}{season}.parquet"
     if f.exists():
         return pl.read_parquet(f)
-    from .raw_store import season_pbp
+    from .raw_store import POSTSEASON, season_pbp
 
-    stored = season_pbp(season)
+    stored = season_pbp(season, postseason=postseason)
     if stored is not None:
         stored.write_parquet(f)
         return stored
     from sportsdataverse.mlb.mlb_api_extra import mlb_schedule
     from sportsdataverse.mlb.mlb_game_state_constants import collect_statsapi_pbp
 
-    raw = mlb_schedule(season=season, game_type="R")
+    raw = mlb_schedule(season=season, game_type=",".join(POSTSEASON) if postseason else "R")
     # A suspended game is listed Final on both its start and its resume date
     # (448318 on 2016-07-23 and -24): pull it once, not once per listing.
     innings = {
@@ -123,6 +127,11 @@ def load_season_pbp(season: int, *, cache_dir=None) -> pl.DataFrame:
     }
     sleep = float(os.environ.get("SDV_MLB_STATSAPI_SLEEP", "0.2"))
     pbp = collect_statsapi_pbp(list(innings), sleep=sleep)
+    if postseason:
+        # the collector skips a game that answers without plays; in 30 to 50 games each one shows
+        lost = {str(pk) for pk in innings} - set(pbp["game_id"])
+        if lost:
+            raise ValueError(f"{season}: no plays for finished postseason games {sorted(lost)}")
     if pbp.height > 0:
         length = pl.DataFrame(
             {"game_id": [str(pk) for pk in innings], "scheduled_innings": list(innings.values())},
@@ -152,8 +161,8 @@ THIN_BUCKET_N = 50
 #: First MLB regular season that opened every extra half-inning with a runner placed on 2nd:
 #: 2020-2021 under that season's operating rules, 2022 under the March 2022 labor agreement,
 #: permanent from 2023 (MLB glossary, "Automatic Runner",
-#: https://www.mlb.com/glossary/rules/automatic-runner). Never used in the postseason; this
-#: publisher builds regular-season games only (``game_type="R"``).
+#: https://www.mlb.com/glossary/rules/automatic-runner). Never used in the postseason, whose
+#: games :func:`check_postseason_openings` checks instead.
 AUTOMATIC_RUNNER_FIRST_SEASON = 2020
 #: sdv-py ``pbp_base_out_states`` reads the automatic runner off these pbp columns. A frame
 #: without them, or an sdv-py lock older than the seat, opens every extra half-inning
@@ -205,6 +214,26 @@ def check_automatic_runner(pbp: pl.DataFrame, states: pl.DataFrame, season: int)
         raise ValueError(
             f"{season}: {empty.height} of {opens.height} extra half-innings open without the "
             f"automatic runner on 2nd, e.g. {empty.select(half).head(3).rows()}"
+        )
+
+
+def check_postseason_openings(states: pl.DataFrame, season: int) -> None:
+    """Refuse a postseason build in which a half-inning opens with anyone on base.
+
+    The postseason has never used the automatic runner. Win expectancy values a game's extra
+    innings with him once a single extra half-inning is read as opening on 2nd, so a wrong
+    reading of one play would move every extra inning of that game. All 8,628 half-innings of
+    the 480 postseason games of 2015-2026 open empty.
+    """
+    half = ["game_id", "inning", "half"]
+    opened = states.filter(
+        (pl.col("at_bat_index") == pl.col("at_bat_index").min().over(half))
+        & (pl.col("base_state").ne_missing("___") | pl.col("outs_start").ne_missing(0))
+    )
+    if opened.height:
+        raise ValueError(
+            f"{season}: {opened.height} postseason half-innings do not open with the bases empty "
+            f"and nobody out, e.g. {opened.select(*half, 'base_state').head(3).rows()}"
         )
 
 
@@ -325,6 +354,8 @@ LI_LATE_OVER_FIRST_MIN = 1.5
 LI_MEAN_TOL = 1e-9
 #: A regular season is over by this month/day; a later build of that season is a completed one.
 REGULAR_SEASON_DONE = (10, 15)
+#: The earliest first postseason game of 2015-2026 was on September 29 (2020 and 2026).
+POSTSEASON_CAN_HAVE_BEGUN = (9, 29)
 
 
 def check_leverage_index(li: pl.DataFrame, season: int) -> None:
@@ -412,12 +443,51 @@ def pooled_we_table(season: int, we_table: pl.DataFrame, *, fetch=None) -> pl.Da
     )
 
 
+def _season_wpa(pbp: pl.DataFrame, states: pl.DataFrame, season: int) -> pl.DataFrame:
+    """One checked WPA value per plate appearance of ``pbp``."""
+    from sportsdataverse.mlb.mlb_win_expectancy import (
+        mlb_win_expectancy,
+        mlb_win_probability_added,
+    )
+
+    # sdv-py ends each game with a "game over" row that carries the result and no WPA.
+    wpa = mlb_win_probability_added(mlb_win_expectancy(pbp, game_results(pbp, season))).join(
+        states.select("game_id", "at_bat_index"), on=["game_id", "at_bat_index"], how="semi"
+    )
+    check_wpa(wpa, pbp, states, season)
+    return wpa
+
+
+def postseason_wpa(season: int, *, cache_dir=None) -> pl.DataFrame | None:
+    """WPA of the season's postseason games, or None before its postseason begins.
+
+    Scored apart from the regular season, so that adding these games moves no regular-season
+    value: the run distribution behind the win expectancies is counted from the plays it is given.
+    """
+    from sportsdataverse.mlb.mlb_run_expectancy import pbp_base_out_states
+
+    pbp = load_season_pbp(season, cache_dir=cache_dir, postseason=True)
+    if pbp.height == 0:
+        # Every season since 2015 had postseason games by then. None after it is a broken pull,
+        # and publishing it would take the postseason back out of the season's file.
+        if date.today() >= date(season, *REGULAR_SEASON_DONE):
+            raise ValueError(f"{season}: no postseason games found after the regular season")
+        if date.today() >= date(season, *POSTSEASON_CAN_HAVE_BEGUN):
+            print(f"::warning::{season}: mlb_wpa built without the postseason (no finished games)")
+        return None
+    states = pbp_base_out_states(pbp)
+    check_postseason_openings(states, season)
+    return _season_wpa(pbp, states, season)
+
+
 def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame]:
     """RE24 matrix + WE state table + leverage index + per-play WE/WPA.
 
     Pulls the season's regular-season pbp ONCE (:func:`load_season_pbp`) and
     derives everything from it -- game results come from each game's terminal
-    ``result_*_score``, so no second network surface is touched.
+    ``result_*_score``, so no second network surface is touched. ``mlb_wpa``
+    also holds the postseason, from a pull of its own (:func:`postseason_wpa`);
+    the other three tables are regular season only.
 
     The WE and leverage tables both carry the bucket count ``n`` and a
     ``thin`` flag (``n < THIN_BUCKET_N``) so a consumer can tell a
@@ -428,12 +498,7 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
         mlb_run_expectancy_matrix,
         pbp_base_out_states,
     )
-    from sportsdataverse.mlb.mlb_win_expectancy import (
-        build_we_table,
-        leverage_index,
-        mlb_win_expectancy,
-        mlb_win_probability_added,
-    )
+    from sportsdataverse.mlb.mlb_win_expectancy import build_we_table, leverage_index
 
     pbp = load_season_pbp(season, cache_dir=cache_dir)
     if pbp.height == 0:
@@ -443,11 +508,13 @@ def compute_game_state(season: int, *, cache_dir=None) -> dict[str, pl.DataFrame
     states = pbp_base_out_states(pbp)
     check_automatic_runner(pbp, states, season)
     we_table = build_we_table(states, results)
-    # sdv-py ends each game with a "game over" row that carries the result and no WPA.
-    wpa = mlb_win_probability_added(mlb_win_expectancy(pbp, results)).join(
-        states.select("game_id", "at_bat_index"), on=["game_id", "at_bat_index"], how="semi"
-    )
-    check_wpa(wpa, pbp, states, season)
+    wpa = _season_wpa(pbp, states, season)
+    postseason = postseason_wpa(season, cache_dir=cache_dir)
+    if postseason is not None:
+        both = set(wpa["game_id"]) & set(postseason["game_id"])
+        if both:
+            raise ValueError(f"{season}: games {sorted(both)} are in both season types")
+        wpa = pl.concat([wpa, postseason], how="vertical")
     matrix = mlb_run_expectancy_matrix(pbp=pbp)
 
     thin = (pl.col("n") < THIN_BUCKET_N).alias("thin")

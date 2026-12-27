@@ -67,6 +67,14 @@ def test_pbp_holds_the_regular_season_with_its_scheduled_innings(store, tmp_path
     assert_frame_equal(pbp, computes.load_season_pbp(2020, cache_dir=tmp_path / "cache"))
 
 
+def test_postseason_pbp_comes_from_the_store_and_has_its_own_cache_file(store, tmp_path):
+    cache = tmp_path / "cache"
+    pbp = computes.load_season_pbp(2020, cache_dir=cache, postseason=True)
+    assert pbp.group_by("game_id", "scheduled_innings").len().rows() == [("635886", 9, 65)]
+    assert computes.load_season_pbp(2020, cache_dir=cache)["game_id"].n_unique() == 2
+    assert len(list(cache.iterdir())) == 2
+
+
 def test_throwing_reads_the_store_before_the_live_feed(store):
     [(pk, feed)] = throwing._feeds([635886], 2020, None)
     with gzip.open(FIXTURE / "statsapi/2020/635886.json.gz", "rt", encoding="utf-8") as f:
