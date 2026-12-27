@@ -19,74 +19,74 @@
   "rows_by_season": {
     "2015": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4986,
-      "mlb_leverage_index": 4986,
+      "mlb_we_table": 5173,
+      "mlb_leverage_index": 5173,
       "mlb_wpa": 186824
     },
     "2016": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4979,
-      "mlb_leverage_index": 4979,
+      "mlb_we_table": 5166,
+      "mlb_leverage_index": 5166,
       "mlb_wpa": 187607
     },
     "2017": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4974,
-      "mlb_leverage_index": 4974,
+      "mlb_we_table": 5158,
+      "mlb_leverage_index": 5158,
       "mlb_wpa": 188528
     },
     "2018": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4945,
-      "mlb_leverage_index": 4945,
+      "mlb_we_table": 5131,
+      "mlb_leverage_index": 5131,
       "mlb_wpa": 188155
     },
     "2019": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 5004,
-      "mlb_leverage_index": 5004,
+      "mlb_we_table": 5210,
+      "mlb_leverage_index": 5210,
       "mlb_wpa": 189672
     },
     "2020": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4403,
-      "mlb_leverage_index": 4403,
+      "mlb_we_table": 6397,
+      "mlb_leverage_index": 6397,
       "mlb_wpa": 70667
     },
     "2021": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4981,
-      "mlb_leverage_index": 4981,
+      "mlb_we_table": 7091,
+      "mlb_leverage_index": 7091,
       "mlb_wpa": 184939
     },
     "2022": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4925,
-      "mlb_leverage_index": 4925,
+      "mlb_we_table": 5122,
+      "mlb_leverage_index": 5122,
       "mlb_wpa": 185470
     },
     "2023": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4983,
-      "mlb_leverage_index": 4983,
+      "mlb_we_table": 5177,
+      "mlb_leverage_index": 5177,
       "mlb_wpa": 187599
     },
     "2024": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4945,
-      "mlb_leverage_index": 4945,
+      "mlb_we_table": 5169,
+      "mlb_leverage_index": 5169,
       "mlb_wpa": 186175
     },
     "2025": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4953,
-      "mlb_leverage_index": 4953,
+      "mlb_we_table": 5174,
+      "mlb_leverage_index": 5174,
       "mlb_wpa": 187029
     },
     "2026": {
       "mlb_re24_matrix": 24,
-      "mlb_we_table": 4970,
-      "mlb_leverage_index": 4970,
+      "mlb_we_table": 5194,
+      "mlb_leverage_index": 5194,
       "mlb_wpa": 187264
     }
   },
@@ -98,7 +98,8 @@
   },
   "notes": [
     "Game results derive from each game's terminal result_*_score -- one statsapi pull per season and season type, no second surface.",
-    "Leverage index IS published (mlb_leverage_index): the mean |delta WE| that a plate appearance starting in each state causes (the game's result after its last PA), with WE read from one table pooled over the 2015-2026 regular seasons and averaged over the season's own plate appearances, normalized so the PA-weighted mean is 1.0.",
+    "Leverage index IS published (mlb_leverage_index): the mean |delta WE| that a plate appearance starting in each state causes (the game's result after its last PA), with WE read from one table pooled over the 2015-2026 regular seasons (extra innings over the seasons with the same rule for them) and averaged over the season's own plate appearances, normalized so the PA-weighted mean is 1.0.",
+    "we_table and leverage_index are keyed by the inning (inning_capped, 10 for every inning past the scheduled ones), half, base_state, outs_start, score_diff_bucket and scheduled_innings: 7 for most doubleheader games of 2020 and 2021, 9 otherwise. Until December 2026 inning_capped stopped at 9, so the 9th was mixed with extra innings, which open with a runner on 2nd from 2020 on. Leverage reads a seven-inning game as the nine-inning one with as many innings left.",
     "wpa is the change in home win expectancy that the plate appearance on its own row made, in P(home win). Its win expectancies come from the run distribution of the 24 base-out states (two equal teams, every game starts at 0.5), not from we_table.",
     "wpa holds the regular season and the postseason (game_type F/D/L/W), the postseason since 2026-12-27; mlb_pbp's `game_type` tells them apart (`game_id` here is its `game_pk` as text). Postseason games are scored on their own and pass the same checks, and their extra innings have no automatic runner. While a postseason is being played its values can still move by about 0.001. re24_matrix, we_table and leverage_index are regular season only.",
     "we_table and leverage_index carry the bucket count `n` and a `thin` flag (n < 50). The threshold is measured, not chosen: pooled adjacent-season disagreement in the WE estimate is .0586 mean |dWE| for buckets of 25-50 against .0312 at 100-200 and .0296 at 200+ -- roughly a doubling as bucket size falls through 50. 2020's short season is 93.1% thin buckets (median n=5) against ~81.5% (median n=11) in a full season."
