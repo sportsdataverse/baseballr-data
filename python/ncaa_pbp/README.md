@@ -15,6 +15,7 @@ this producer is capture-only.
 discover.py       # team list (MBA) -> team pages -> contest_ids; NCAA_PROXY_POOL helper
 capture.py        # /contests/{id}/* 5-tab bundle -> {out_dir}/{id}.json.gz
 schedules.py      # stage 01: teams_html + schedules_html + schedule master parquet
+scoreboard.py     # stage 01 in season: daily scoreboards -> refresh the team pages that miss a game
 games.py          # stage 02: master-driven bundle capture -> ncaa/raw/{season}/
 rosters.py        # stage 04: teams/{id}/roster -> rosters_html
 datasets.py       # stage 05 (offline): persisted html -> reference parquet frames

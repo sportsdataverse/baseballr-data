@@ -18,7 +18,7 @@ ad-hoc one-session runner.
 
 | NN | stage | entrypoint | launcher | online? | resumability | typical invocation |
 | --- | --- | --- | --- | --- | --- | --- |
-| 01 | schedules: team lists + team pages → `ncaa/teams_html/{season}_d{div}.html`, `ncaa/schedules_html/{season}/`, `ncaa/schedule_master/parquet/{season}.parquet` | `python/ncaa_baseball_01_schedules_scrape.py` | `scripts/run_01_schedules_scrape.sh` | online (≈1 page/team) | persisted html re-read, not re-fetched; fan out `--shard i/N` (team pages only -- an unsharded run builds the master) | `./scripts/run_01_schedules_scrape.sh --season 2026` |
+| 01 | schedules: team lists + team pages → `ncaa/teams_html/{season}_d{div}.html`, `ncaa/schedules_html/{season}/`, `ncaa/schedule_master/parquet/{season}.parquet` | `python/ncaa_baseball_01_schedules_scrape.py` | `scripts/run_01_schedules_scrape.sh` | online (≈1 page/team) | persisted html re-read, not re-fetched; fan out `--shard i/N` (team pages only -- an unsharded run builds the master). A season being played needs `--scoreboard-days N` as well, see *New games in season* | `./scripts/run_01_schedules_scrape.sh --season 2026` |
 | 02 | games: 5-tab bundle per contest → `ncaa/raw/{season}/{contest_id}.json.gz` (contest ids from the schedule master, not rediscovery) | `python/ncaa_baseball_02_games_scrape.py` | `scripts/run_02_games_scrape.sh` | online (5 pages/game) | captured contests skipped; ban ⇒ breaker, rc=1 hard-stop, re-run resumes; chunk `--max`, fan out `--shard i/N` (one process each) | `./scripts/run_02_games_scrape.sh --season 2026 --max 200` |
 | 03 | parse: raw bundles + legacy R-era trees → `ncaa/json/{game_key}.json.gz` parsed+enriched payloads (both eras through the sdv-py decomposition engine) | `python/ncaa_baseball_03_games_parse.py` | `scripts/run_03_games_parse.sh` | **offline** | resumable (`--force` overwrites); `--season N` and/or `--legacy [--year Y]`; spawn pool `--workers` | `./scripts/run_03_games_parse.sh --legacy --year 2017` |
 | 04 | rosters: `teams/{id}/roster` → `ncaa/rosters_html/{season}/` | `python/ncaa_baseball_04_rosters_scrape.py` | `scripts/run_04_rosters_scrape.sh` | online (≈1 page/team) | teams with roster html skipped | `./scripts/run_04_rosters_scrape.sh --season 2026` |
@@ -50,6 +50,28 @@ tees to `logs/<prefix>_<ts>.log` and prints `EXIT=<rc>`.
 
 Watch any stage live: `tail -f logs/<schedules|games|rosters|datasets|xwalk|datasets_publish|player_xwalk>_<ts>.log`
 (the path is printed at start). Completion: grep `EXIT=` in the log.
+
+## New games in season
+
+A team page links a game only once it has been played, and stage 01 never fetches a saved page again. Alone, it leaves
+a season in progress at the day its pages were first saved. `--scoreboard-days N` adds the missing step
+(`ncaa_pbp/scoreboard.py`): it reads one scoreboard page per day for the N days up to yesterday, fetches again only the
+pages of teams that do not link a game listed there, and rebuilds the schedule master. Stage 02 then sees the new
+contest ids. The nightly driver runs it for D-I with N = 4.
+
+    ./scripts/run_01_schedules_scrape.sh --season 2027 --division 1 --scoreboard-days 4
+    ./scripts/run_01_schedules_scrape.sh --season 2027 --division 1 --scoreboard-days 30   # after a long gap
+    ./scripts/run_01_schedules_scrape.sh --season 2027 --division 2 --scoreboard-days 120  # D-II schedule, by hand
+
+A board that cannot be read is skipped and the others are used. The step ends with 1 when:
+
+- any board was not read (three in a row stop that division);
+- three or more boards between March 1 and May 9 list no game at all;
+- five team pages in a row fail, or more than half of those it had to fetch;
+- the fetched pages do not link the games the boards list (`unlinked` in the last line; a few are normal: not posted
+  yet, or called off).
+
+Team pages saved until then are kept and go into the master. The next run fetches only what is still missing.
 
 ## Backfill
 
@@ -174,7 +196,8 @@ code. Commits once at the end through `_git_commit.sh`.
 
 Tunables (env only): `NCAAB_SEASON` (default: current calendar year — NCAA
 baseball is a spring sport, so season = calendar year), `NCAAB_MAX` (default
-200 contests/run; stage 02's not-yet-captured filter makes re-runs free).
+200 contests/run; stage 02's not-yet-captured filter makes re-runs free),
+`NCAAB_SCOREBOARD_DAYS` (default 4; 0 turns the scoreboard step off).
 
 ## Campaign orchestrator
 
