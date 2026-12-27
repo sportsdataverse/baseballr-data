@@ -101,7 +101,8 @@ Two small lookup tables are read straight from this repository instead of a rele
 - The hitting, pitching and fielding files hold the regular season in `mlb_{table}_{season}` and the postseason in
   `mlb_{table}_postseason_{season}`. The batter projection is regular season only.
 - `mlb_wpa_{season}` holds the regular season and the postseason in one file. The other game-state tables are regular
-  season only. To split `mlb_wpa`, join `game_type` from `mlb_pbp` on the game id.
+  season only. To split `mlb_wpa`, use `game_type` from `mlb_pbp`, whose `game_pk` is the
+  number in `mlb_wpa`'s text `game_id`.
 - Other `mlb_*` and `ncaa_baseball_*` releases, such as Lahman, Retrosheet, ballparks and conference groups, are not
   built here.
 

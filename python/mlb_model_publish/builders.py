@@ -153,10 +153,11 @@ _CARD_META = {
             " run distribution of the 24 base-out states (two equal teams, every"
             " game starts at 0.5), not from we_table.",
             "wpa holds the regular season and the postseason (game_type F/D/L/W), the"
-            " postseason since 2026-12-27; join mlb_pbp's `game_type` on game_pk to tell them"
-            " apart. Postseason games are scored on their own and pass the same checks, and"
-            " their extra innings have no automatic runner. re24_matrix, we_table and"
-            " leverage_index are regular season only.",
+            " postseason since 2026-12-27; mlb_pbp's `game_type` tells them apart (`game_id`"
+            " here is its `game_pk` as text). Postseason games are scored on their own and"
+            " pass the same checks, and their extra innings have no automatic runner. While a"
+            " postseason is being played its values can still move by about 0.001."
+            " re24_matrix, we_table and leverage_index are regular season only.",
             "we_table and leverage_index carry the bucket count `n` and a `thin`"
             " flag (n < 50). The threshold is measured, not chosen: pooled"
             " adjacent-season disagreement in the WE estimate is .0586 mean"

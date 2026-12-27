@@ -12,7 +12,7 @@ gate name in `_CARD_META` has no row here (so the two cannot drift apart
 silently).
 
 "Last publish" = the daily in-season rebuild (`mlb_models_cron.yml`, cron
-`30 10 * 4-10 *`, Apr–Oct + dispatch); these recompute rather than retrain.
+`30 10 * 4-11 *`, Apr–Nov + dispatch); these recompute rather than retrain.
 
 | model family | artifact stems (per season: parquet + csv + rds) | release tag | training data | fitting script | gates at publish (`_CARD_META`) | last publish | cadence |
 |---|---|---|---|---|---|---|---|

@@ -1152,6 +1152,11 @@ def test_postseason_games_join_mlb_wpa_and_move_nothing_else(monkeypatch):
     assert added.height == 236
     assert added["season"].unique().to_list() == [2023]
 
+    # a runner on 2nd at the start of an extra inning stops the build, not only the check
+    _season_pbp(monkeypatch, regular, regular)
+    with pytest.raises(ValueError, match="6 postseason half-innings do not open"):
+        computes.compute_game_state(2023)
+
     # the same game in both pulls would be counted twice
     _season_pbp(monkeypatch, regular, regular.filter(pl.col("about_inning") <= 9))
     with pytest.raises(ValueError, match=r"games \['718511', '718735'\] are in both"):
@@ -1159,7 +1164,22 @@ def test_postseason_games_join_mlb_wpa_and_move_nothing_else(monkeypatch):
         computes.compute_game_state(2023)
 
 
-def test_a_season_that_is_over_must_have_postseason_games(monkeypatch):
+def test_both_pulls_use_the_callers_cache_folder(monkeypatch, tmp_path):
+    from mlb_model_publish import computes
+
+    _check_season_stubs(monkeypatch)
+    seen = []
+
+    def load(season, *, cache_dir=None, postseason=False):
+        seen.append((postseason, cache_dir))
+        return _postseason_pbp() if postseason else _extra_innings_pbp()
+
+    monkeypatch.setattr(computes, "load_season_pbp", load)
+    computes.compute_game_state(2023, cache_dir=tmp_path)
+    assert seen == [(False, tmp_path), (True, tmp_path)]
+
+
+def test_a_season_that_is_over_must_have_postseason_games(monkeypatch, capsys):
     from datetime import date
 
     from mlb_model_publish import computes
@@ -1176,6 +1196,10 @@ def test_a_season_that_is_over_must_have_postseason_games(monkeypatch):
     )
     monkeypatch.setattr(computes, "date", Clock)
     assert computes.postseason_wpa(2026) is None
+    assert "::warning::2026: mlb_wpa built without the postseason" in capsys.readouterr().out
+    Clock.now = date(2026, 9, 28)
+    assert computes.postseason_wpa(2026) is None
+    assert capsys.readouterr().out == ""
     for season, today in ((2025, date(2026, 10, 14)), (2026, date(2026, 10, 15))):
         Clock.now = today
         with pytest.raises(ValueError, match="no postseason games found after"):

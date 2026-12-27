@@ -354,6 +354,8 @@ LI_LATE_OVER_FIRST_MIN = 1.5
 LI_MEAN_TOL = 1e-9
 #: A regular season is over by this month/day; a later build of that season is a completed one.
 REGULAR_SEASON_DONE = (10, 15)
+#: The earliest first postseason game of 2015-2026 was on September 29 (2020 and 2026).
+POSTSEASON_CAN_HAVE_BEGUN = (9, 29)
 
 
 def check_leverage_index(li: pl.DataFrame, season: int) -> None:
@@ -470,6 +472,8 @@ def postseason_wpa(season: int, *, cache_dir=None) -> pl.DataFrame | None:
         # and publishing it would take the postseason back out of the season's file.
         if date.today() >= date(season, *REGULAR_SEASON_DONE):
             raise ValueError(f"{season}: no postseason games found after the regular season")
+        if date.today() >= date(season, *POSTSEASON_CAN_HAVE_BEGUN):
+            print(f"::warning::{season}: mlb_wpa built without the postseason (no finished games)")
         return None
     states = pbp_base_out_states(pbp)
     check_postseason_openings(states, season)
