@@ -127,7 +127,8 @@ def refresh_from_scoreboards(
     """Bring the saved team pages up to the last ``days`` days of scoreboards. Returns the exit code.
 
     ``teams`` is :func:`scrape_season`'s answer: only its divisions' boards are read and only its teams fetched.
-    1 when more than half of the pages that were behind could not be fetched: the transport, not a page.
+    The answer is 1 when a board could not be read, or when most of the pages that were behind failed or still do not
+    link their games (ten or more: a few are games called off). A division that stops does not stop the next one.
     """
     from ncaa_pbp.scoreboard import board_dates, games_on_boards, refresh_teams
 
@@ -138,9 +139,18 @@ def refresh_from_scoreboards(
     html_dir = schedule_html_path(root, season, "0").parent
     rc = 0
     for division, ids in teams.items():
-        stats = refresh_teams(games_on_boards(dates, division, fetch_fn), ids, html_dir, fetch_fn)
-        print(f"[scoreboard] {season} d{division}: {stats}", flush=True)
-        if stats["failed"] * 2 > stats["behind"]:
+        try:
+            listed, unread = games_on_boards(dates, division, fetch_fn)
+            stats = refresh_teams(listed, ids, html_dir, fetch_fn)
+        except RuntimeError as exc:
+            print(f"[scoreboard] {season} d{division} STOPPED: {exc}", file=sys.stderr, flush=True)
+            rc = 1
+            continue
+        print(f"[scoreboard] {season} d{division}: {stats}, boards not read: {unread}", flush=True)
+        if unread or stats["failed"] * 2 > stats["behind"]:
+            rc = 1
+        if stats["unlinked"] >= 10 and stats["unlinked"] * 2 > stats["refreshed"]:
+            print(f"[scoreboard] {season} d{division}: fetched pages do not link the games listed", file=sys.stderr)
             rc = 1
     return rc
 
@@ -194,11 +204,9 @@ def main(argv: "list[str] | None" = None) -> int:
 
     rc = 0
     if args.scoreboard_days:
-        try:
-            rc = refresh_from_scoreboards(args.season, got, args.scoreboard_days, root=Path(args.root), fetch_fn=fetch)
-        except Exception as exc:  # noqa: BLE001 - the pages saved so far still belong in the master
-            print(f"[scoreboard] STOPPED: {type(exc).__name__}: {exc}", file=sys.stderr)
-            rc = 1
+        rc = refresh_from_scoreboards(
+            args.season, got, args.scoreboard_days, root=Path(args.root), fetch_fn=fetch
+        )
 
     from ncaa_pbp.datasets import build_schedule_master
 

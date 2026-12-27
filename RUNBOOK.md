@@ -63,9 +63,15 @@ contest ids. The nightly driver runs it for D-I with N = 4.
     ./scripts/run_01_schedules_scrape.sh --season 2027 --division 1 --scoreboard-days 30   # after a long gap
     ./scripts/run_01_schedules_scrape.sh --season 2027 --division 2 --scoreboard-days 120  # D-II schedule, by hand
 
-It ends with 1 when a page is not a scoreboard, when five team pages in a row fail, or when more than half of the pages
-it had to fetch failed. The pages saved until then are kept and the next run goes on from there. `unlinked` in its last
-line counts games a fetched page still does not link: not posted yet, or called off.
+A board that cannot be read is skipped and the others are used. The step ends with 1 when:
+
+- any board was not read (three in a row stop that division);
+- three or more boards between March 1 and May 9 list no game at all;
+- five team pages in a row fail, or more than half of those it had to fetch;
+- the fetched pages do not link the games the boards list (`unlinked` in the last line; a few are normal: not posted
+  yet, or called off).
+
+Team pages saved until then are kept and go into the master. The next run fetches only what is still missing.
 
 ## Backfill
 

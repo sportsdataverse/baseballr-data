@@ -17,6 +17,7 @@ from ncaa_pbp.scoreboard import (
     board_dates,
     contest_teams,
     games_on_boards,
+    read_board,
     refresh_teams,
 )
 
@@ -79,19 +80,35 @@ def test_games_on_boards_reads_one_page_a_day_and_drops_another_days_page() -> N
     calls: "list[str]" = []
     fetch = _site({"board": _board_with_teams()}, calls)
     got = games_on_boards([date(2026, 5, 15), DAY], 1, fetch)
-    assert got == _played()
+    assert got == (_played(), 0)
     assert [c.split("/")[1] for c in calls] == ["18783", "18783"]  # Division I baseball, 2025-26
     assert "game_date=05%2F16%2F2026" in calls[1]
-    assert games_on_boards([date(2026, 5, 15)], 1, fetch) == {}
+    assert games_on_boards([date(2026, 5, 15)], 1, fetch) == ({}, 0)
 
 
 @pytest.mark.parametrize(
     ("page", "message"),
-    [("<html>Access Denied</html>", "not a scoreboard"), (BOARD, "138 games but no teams")],
+    [("<html>Access Denied</html>", "not a scoreboard"), (BOARD, "138 of its 138 games name no team")],
 )
 def test_a_page_that_is_no_scoreboard_is_not_a_day_without_games(page: str, message: str) -> None:
     with pytest.raises(RuntimeError, match=message):
-        games_on_boards([DAY], 1, lambda path: page)
+        read_board(DAY, 1, lambda path: page)
+
+
+def test_a_board_not_read_does_not_cost_the_others() -> None:
+    def fetch(path: str) -> str:
+        return _board_with_teams() if "05%2F16%2F2026" in path else "<html>Access Denied</html>"
+
+    assert games_on_boards([DAY, date(2026, 5, 17)], 1, fetch) == (_played(), 1)
+    with pytest.raises(RuntimeError, match="3 division 1 scoreboards in a row"):
+        games_on_boards([date(2026, 5, n) for n in range(17, 25)], 1, fetch)
+
+
+def test_another_day_every_day_in_midseason_is_an_error() -> None:
+    fetch = _site({"board": _board_with_teams()}, [])
+    with pytest.raises(RuntimeError, match="no game on 3 division 1 scoreboards"):
+        games_on_boards([date(2026, 4, n) for n in (16, 17, 18)], 1, fetch)
+    assert games_on_boards([date(2026, 12, n) for n in (29, 30, 31)], 1, fetch) == ({}, 0)
 
 
 def test_new_game_reaches_the_master_and_only_teams_behind_are_fetched(tmp_path: Path) -> None:
@@ -162,6 +179,38 @@ def test_a_game_not_linked_yet_is_counted_not_failed(tmp_path: Path) -> None:
     assert stats == {"behind": 1, "refreshed": 1, "failed": 0, "unlinked": 1}
 
 
+def test_a_page_with_the_new_game_is_kept_though_two_others_went(tmp_path: Path) -> None:
+    html_dir = _dir_with(tmp_path, _before(TEAM_PAGE))
+    first, second = sorted(parse_contest_ids(_before(TEAM_PAGE)))[:2]
+    now = _before(_before(TEAM_PAGE, first), second)
+    stats = refresh_teams({GAME: {BUTLER}}, [BUTLER], html_dir, lambda path: now)
+    assert stats == {"behind": 1, "refreshed": 1, "failed": 0, "unlinked": 0}
+
+
+def test_pages_that_do_not_link_the_listed_games_are_an_error(tmp_path: Path) -> None:
+    """What a wrong team for each game would look like."""
+    tracked = sorted(set().union(*_played().values()))[:12]
+    pages = {"board": _board_with_teams(), **{f"teams/{t}": _before(TEAM_PAGE) for t in tracked}}
+    rc = schedules.refresh_from_scoreboards(
+        2026, {1: tracked}, 1, root=tmp_path, fetch_fn=_site(pages, []), today=date(2026, 5, 17)
+    )
+    assert rc == 1
+
+
+def test_a_division_that_stops_does_not_stop_the_next(tmp_path: Path) -> None:
+    pages = {"board": _board_with_teams(), f"teams/{BUTLER}": TEAM_PAGE}
+    site = _site(pages, [])
+
+    def fetch(path: str) -> str:
+        return "<html>Access Denied</html>" if path.startswith("season_divisions/18783/") else site(path)
+
+    rc = schedules.refresh_from_scoreboards(
+        2026, {1: ["900001"], 2: [BUTLER]}, 3, root=tmp_path, fetch_fn=fetch, today=date(2026, 5, 17)
+    )
+    assert rc == 1
+    assert GAME in parse_contest_ids((tmp_path / "ncaa/schedules_html/2026" / f"{BUTLER}.html").read_text())
+
+
 def test_a_run_of_failures_stops(tmp_path: Path) -> None:
     calls: "list[str]" = []
 
@@ -186,7 +235,8 @@ def test_most_pages_failing_is_an_error(tmp_path: Path) -> None:
     ("season", "today", "want"),
     [
         (2026, date(2026, 5, 17), [date(2026, 5, 15), DAY]),
-        (2027, date(2027, 1, 1), [date(2026, 12, 30), date(2026, 12, 31)]),  # the January 1 cron run
+        (2027, date(2027, 1, 1), []),  # the January 1 cron run
+        (2027, date(2027, 1, 16), [date(2027, 1, 15)]),
         (2026, date(2026, 7, 2), [date(2026, 6, 30)]),
         (2026, date(2026, 12, 1), []),  # the monthly runs after the season
     ],
