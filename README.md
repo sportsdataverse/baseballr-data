@@ -171,7 +171,7 @@ The *MLB Model Datasets* workflow reads the same saved files when it is started 
 | Savant leaderboards, read live | `bash scripts/run_mlb_07_savant_leaderboards.sh --boards sprint_speed --start 2025 --end 2025` | No; `publish --publish` is a separate step |
 | College tables, from the parsed games in `ncaa/json/` | `bash scripts/run_07_datasets_publish.sh build --season 2024` | Only with `--publish` |
 | Statcast pitch files, 2015 on, read live from Savant | `bash scripts/run_mlb_statcast_backfill.sh 2026 2015` (newest season first) | No, but it commits and **pushes** each season; `run_mlb_05_publish.sh --dataset statcast` publishes |
-| College players matched to ESPN ids | `bash scripts/run_08_player_xwalk_build.sh --season 2026`; `--no-fetch` uses only what is saved, otherwise it asks ESPN for missing games | No |
+| College players matched to ESPN ids | `bash scripts/run_08_player_xwalk_build.sh --season 2026`; `--no-fetch` uses only what is saved, otherwise it asks ESPN for missing games. `scripts/weekly_ncaa_baseball_player_xwalk.sh` runs it weekly from February to June | No, but the weekly script commits and **pushes** |
 
 [`RUNBOOK.md`](RUNBOOK.md) covers collecting the games themselves, backfills and the order of the stages.
 
