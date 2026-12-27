@@ -468,6 +468,7 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
             "base_state": ["___", "1_3"],
             "outs_start": [0, 2],
             "score_diff_bucket": [0, 1],
+            "scheduled_innings": [9, 9],
             "home_win_exp": [0.5, 0.8],
             "n": [500, 7],  # one well-estimated bucket, one thin
         }
@@ -488,7 +489,7 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
     _season_pbp(monkeypatch, fake_pbp)
     # the stub LI has two buckets; the leverage gate and the WE pool have their own tests below
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
-    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we, fetch=None: we)
     monkeypatch.setattr(computes, "check_wpa", lambda wpa, pbp, states, season: None)
     # `import sportsdataverse.mlb.mlb_x as m` binds the FUNCTION, not the
     # module -- the package __init__ re-exports each function under its
@@ -515,7 +516,7 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
         re_mod, "mlb_run_expectancy_matrix", lambda pbp=None: pl.DataFrame({"re": [0.5]})
     )
     monkeypatch.setattr(we_mod, "build_we_table", lambda s, r: we)
-    monkeypatch.setattr(we_mod, "leverage_index", lambda s, t: li)
+    monkeypatch.setattr(we_mod, "leverage_index", lambda s, t, results: li)
     monkeypatch.setattr(we_mod, "mlb_win_expectancy", lambda pbp, res: pl.DataFrame({"w": [1]}))
     monkeypatch.setattr(
         we_mod,
@@ -758,7 +759,7 @@ def test_automatic_runner_gate_checks_the_extra_innings_of_seven_inning_games(se
 def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
     """compute_game_state on real pbp with the real sdv-py models. The 3 RE24-eligible extra
     half-openings (the tops of the 10th and 11th; bottoms of the 9th on are excluded) move from
-    ___/0 to _2_/0, and the WE table changes only in its capped-9 (9th-and-later) buckets.
+    ___/0 to _2_/0, and the WE table changes only in its extra-inning buckets.
     With a lock older than the seat the gate raises instead."""
     from mlb_model_publish import computes
     from sportsdataverse.mlb.mlb_run_expectancy import (
@@ -773,7 +774,7 @@ def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
     # published tables; both have their own tests below
     seen = []
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: seen.append(season))
-    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we, fetch=None: we)
     out = computes.compute_game_state(2023)
 
     def n_at(m, base):
@@ -794,7 +795,7 @@ def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
             pl.col("result_away_score").last().alias("away_score"),
         )
     )
-    key = ["inning_capped", "half", "base_state", "outs_start", "score_diff_bucket"]
+    key = computes._WE_KEY
     old_we = build_we_table(pbp_base_out_states(unseated), res).select(*key, "home_win_exp", "n")
     new_we = out["mlb_we_table"].select(*key, "home_win_exp", "n")
     both = new_we.join(old_we, on=key, how="full", coalesce=True, suffix="_old")
@@ -803,7 +804,7 @@ def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
         | (pl.col("home_win_exp") != pl.col("home_win_exp_old")).fill_null(True)
     )
     assert changed.height > 0
-    assert changed["inning_capped"].unique().to_list() == [9]
+    assert changed["inning_capped"].unique().to_list() == [10]
     assert seen == [2023]  # the build ran the leverage gate on its own table
 
     # the build itself refuses the unseated input
@@ -826,8 +827,10 @@ FIX = Path(__file__).parent / "fixtures" / "mlb_game_state"
 
 
 def _li_2024_published() -> pl.DataFrame:
-    # mlb_leverage_index_2024 as published 2026-11-26: every PA credited with the swing before it
-    return pl.read_parquet(FIX / "leverage_index_2024_published_2026_11_26.parquet")
+    # mlb_leverage_index_2024 as published 2026-11-26: every PA credited with the swing before it.
+    # Every game of 2024 was scheduled for nine innings, which that file does not say.
+    li = pl.read_parquet(FIX / "leverage_index_2024_published_2026_11_26.parquet")
+    return li.with_columns(pl.lit(9, dtype=pl.Int64).alias("scheduled_innings"))
 
 
 def test_leverage_gate_refuses_the_backward_swing_table():
@@ -838,10 +841,11 @@ def test_leverage_gate_refuses_the_backward_swing_table():
 
 
 def test_leverage_gate_passes_the_rebuilt_table():
-    # forward swing, WE pooled over 2015-2026: first PA 0.931, bottom 9th tied 2.238 x first
+    # forward swing, WE pooled over 2015-2026, extra innings apart: first PA 0.921, bottom 9th
+    # tied 2.463 x first
     from mlb_model_publish import computes
 
-    li = pl.read_parquet(FIX / "leverage_index_2024_rebuilt_2026_11_27.parquet")
+    li = pl.read_parquet(FIX / "leverage_index_2024_rebuilt_2026_12_27.parquet")
     computes.check_leverage_index(li, 2024)
 
 
@@ -891,7 +895,7 @@ def test_pooled_we_table_sums_the_seasons_win_counts(monkeypatch):
 
     pooled = computes.pooled_we_table(2024, _we(2024), fetch=fetch)
     assert calls == [2023]  # the building season uses its own table, never its published copy
-    key = ["inning_capped", "half", "base_state", "outs_start", "score_diff_bucket"]
+    key = computes._WE_KEY
     a, b = _we(2023), _we(2024)
     both = a.join(b, on=key, how="inner", suffix="_b").join(pooled, on=key, suffix="_p")
     assert both.height > 4000
@@ -902,6 +906,60 @@ def test_pooled_we_table_sums_the_seasons_win_counts(monkeypatch):
     assert ((wins + 0.5) / (both["n_p"] + 1) - both["home_win_exp_p"]).abs().max() < 1e-9
     # a bucket only one season reached keeps that season's count
     assert pooled.height == a.join(b, on=key, how="full", coalesce=True).height
+
+
+def test_pooled_we_table_keeps_extra_innings_to_the_seasons_with_the_same_rule(monkeypatch):
+    """Extra innings open with a runner on 2nd from 2020 on. The two real tables stand in for a
+    season on each side of a rule change in 2024."""
+    from mlb_model_publish import computes
+
+    monkeypatch.setattr(computes, "LI_POOL_FIRST_SEASON", 2023)
+    monkeypatch.setattr(computes, "LI_POOL_LAST_SEASON", 2024)
+    monkeypatch.setattr(computes, "AUTOMATIC_RUNNER_FIRST_SEASON", 2024)
+    a, b = _we(2023), _we(2024)
+    extra = pl.col("inning_capped") == 10
+    for season, own, other in ((2024, b, a), (2023, a, b)):
+        pooled = computes.pooled_we_table(season, own, fetch=lambda s, t=other: t)
+        assert pooled.filter(extra)["n"].sum() == own.filter(extra)["n"].sum() > 2000
+        assert pooled.filter(~extra)["n"].sum() == (
+            a.filter(~extra)["n"].sum() + b.filter(~extra)["n"].sum()
+        )
+
+
+def test_pooled_we_table_refuses_a_table_that_mixes_the_9th_with_extra_innings(monkeypatch):
+    from mlb_model_publish import computes
+
+    monkeypatch.setattr(computes, "LI_POOL_FIRST_SEASON", 2023)
+    monkeypatch.setattr(computes, "LI_POOL_LAST_SEASON", 2024)
+    with pytest.raises(ValueError, match=r"table of 2023 .*build all of 2023:2024 in one run"):
+        computes.pooled_we_table(2024, _we(2024), fetch=lambda s: _we(s).drop("scheduled_innings"))
+
+
+def test_a_range_of_seasons_pools_the_tables_it_is_building(monkeypatch):
+    """A range replaces the published WE tables, so it must not read them back."""
+    from mlb_model_publish import cli, computes
+
+    asked: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        computes, "season_we_table", lambda season: asked.append(("built", season)) or _we(2024)
+    )
+    monkeypatch.setattr(
+        computes,
+        "_published_we_table",
+        lambda season: asked.append(("published", season)) or _we(2024),
+    )
+
+    def build(season, *, fetch=None):
+        return {s: fetch(s) for s in (2023, 2024, 2025) if s != season}
+
+    monkeypatch.setattr(computes, "compute_game_state", build)
+    args = cli.build_parser().parse_args(["game-state", "--seasons", "2023:2024"])
+    compute = cli._make_compute("game-state", args)
+    compute(2023), compute(2024)
+    assert asked == [("built", 2024), ("published", 2025), ("built", 2023)]  # each read once
+    # the daily run builds one season and pools the published copies of the others
+    args = cli.build_parser().parse_args(["game-state", "--seasons", "2024"])
+    assert cli._make_compute("game-state", args) is build
 
 
 def test_pooled_we_table_refuses_a_missing_season(monkeypatch):
@@ -955,7 +1013,7 @@ def test_suspended_game_is_pulled_once_and_wpa_has_one_row_per_pa(monkeypatch, t
 
     pbp, pulled = _suspended_season(monkeypatch)
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
-    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we, fetch=None: we)
     out = computes.compute_game_state(2016, cache_dir=tmp_path)
 
     assert pulled.count(SUSPENDED_PK) == 1
@@ -1084,7 +1142,7 @@ def _check_season_stubs(monkeypatch):
     from mlb_model_publish import computes
 
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
-    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we, fetch=None: we)
 
 
 def test_postseason_wpa_matches_savant_through_the_eighteenth_inning(monkeypatch):

@@ -146,8 +146,16 @@ _CARD_META = {
             "Leverage index IS published (mlb_leverage_index): the mean |delta WE|"
             " that a plate appearance starting in each state causes (the game's"
             " result after its last PA), with WE read from one table pooled over"
-            " the 2015-2026 regular seasons and averaged over the season's own"
+            " the 2015-2026 regular seasons (extra innings over the seasons with the"
+            " same rule for them) and averaged over the season's own"
             " plate appearances, normalized so the PA-weighted mean is 1.0.",
+            "we_table and leverage_index are keyed by the inning (inning_capped, 10 for"
+            " every inning past the scheduled ones), half, base_state, outs_start,"
+            " score_diff_bucket and scheduled_innings: 7 for most doubleheader games of"
+            " 2020 and 2021, 9 otherwise. Until December 2026 inning_capped stopped at 9, so"
+            " the 9th was mixed with extra innings, which open with a runner on 2nd from"
+            " 2020 on. Leverage reads a seven-inning game as the nine-inning one with as"
+            " many innings left.",
             "wpa is the change in home win expectancy that the plate appearance on"
             " its own row made, in P(home win). Its win expectancies come from the"
             " run distribution of the 24 base-out states (two equal teams, every"
