@@ -102,6 +102,11 @@ def test_a_season_without_players_yet(box):  # the stage writes no season file u
 
 
 def test_nothing_starts_while_a_daily_capture_runs(box):
-    code, links, games, out = box(85, BUSY="test_weekly_player_xwalk", PAUSE="0")
+    capture = subprocess.Popen(["bash", "-c", "exec -a scripts/daily_mlb_capture.sh sleep 60"])
+    try:
+        code, links, games, out = box(85, PAUSE="0")
+    finally:
+        capture.kill()
+        capture.wait()
     assert (code, links, games) == (1, 80, False)
     assert "still running" in out
