@@ -60,8 +60,9 @@ runs to the end of the inning for each of the 24 base-out states), a **win
 expectancy table** over inning / score-differential / base-out buckets, and
 per-plate-appearance **WPA** (the change in win expectancy each plate
 appearance made, one row per plate appearance). They are computed by sdv-py's `mlb_run_expectancy` /
-`mlb_win_expectancy` over statsapi.mlb.com regular-season play-by-play and
-committed per season under `mlb/game_state/`.
+`mlb_win_expectancy` over statsapi.mlb.com play-by-play and committed per
+season under `mlb/game_state/`. The WPA file holds the regular season and the
+postseason; the other tables are regular season only.
 
 The RE24 matrix and the win expectancy table are **empirical conditional
 means over observed states** — the "model" is the state definition and the
@@ -91,7 +92,7 @@ tbl = (
 gt_show(
     GT(tbl.to_pandas())
     .tab_header(title="Committed game-state assets, by season",
-                subtitle="statsapi.mlb.com regular-season play-by-play; computed at render time")
+                subtitle="Games and plate appearances: regular season and postseason. States and buckets: regular season")
     .fmt_number(columns=["plate_appearances"], sep_mark=",", decimals=0)
 )
 ```
@@ -349,14 +350,15 @@ is mostly noise. Since December 2026 the win expectancies behind WPA come from
 the distribution of runs to the end of the half-inning in each of the 24
 base-out states, played out over the innings left, for two equal teams: every
 game starts at 0.5. Against Baseball Savant's own per-play values that
-correlates at 0.998 (2021, 2024 and 2026). The long tails of the
+correlates at 0.998 (regular seasons 2021, 2024 and 2026), and at 0.999 over
+the 480 postseason games of 2015 to 2026. The long tails of the
 per-PA distribution are the leverage plays — walk-offs and late-inning
 homers — exactly the events WPA exists to weight.
 
 ## Provenance & reproducibility
 
-- **Built from:** statsapi.mlb.com regular-season play-by-play, seasons in
-  the table above, by sdv-py's `mlb_run_expectancy` / `mlb_win_expectancy`.
+- **Built from:** statsapi.mlb.com play-by-play (regular season, plus the
+  postseason in WPA), seasons in the table above, by sdv-py's `mlb_run_expectancy` / `mlb_win_expectancy`.
 - **Committed at:** `mlb/game_state/parquet/` (this document reads only those
   files); published to the `mlb_game_state` release tag; per-publish metadata
   in [`../../mlb/game_state/mlb_game_state_card.json`](../../mlb/game_state/mlb_game_state_card.json).
@@ -367,6 +369,10 @@ homers — exactly the events WPA exists to weight.
   this repo's `.venv` via `QUARTO_PYTHON`; `uv sync --group docs`).
 
 ## Avenues for improvement & open issues
+
+- **Added (2026-12-27):** `mlb_wpa` holds the postseason games of 2015 to 2026.
+  They are scored apart from the regular season, whose values did not change.
+  Their extra innings start with the bases empty, as postseason rules have it.
 
 - **Resolved (2026-12-22):** the `mlb_wpa` files published before this date held
   each plate appearance's value on the row after it, from win expectancies read

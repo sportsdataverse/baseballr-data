@@ -26,7 +26,8 @@ ENV = "SDV_MLB_RAW_ROOT"
 #: Regular season, then wild card, division series, championship series, World Series: the
 #: game types the store captures and the only ones a published table is built from. A live
 #: pull also holds spring training, exhibitions and the All-Star Game, which every builder drops.
-GAME_TYPES = ("R", "F", "D", "L", "W")
+POSTSEASON = ("F", "D", "L", "W")
+GAME_TYPES = ("R", *POSTSEASON)
 
 #: Games parsed together, about one of the live search's seven-day windows. Savant's CSV has
 #: no types, so columns are typed per batch and widened by the concat, as the live pull does.
@@ -102,8 +103,10 @@ def season_pitches(season: int) -> pl.DataFrame | None:
     return pitches.drop("player_name")
 
 
-def season_pbp(season: int) -> pl.DataFrame | None:
-    """A finished regular season's plays, as ``collect_statsapi_pbp`` returns them.
+def season_pbp(season: int, *, postseason: bool = False) -> pl.DataFrame | None:
+    """A finished season's plays, as ``collect_statsapi_pbp`` returns them.
+
+    The regular season's by default, its postseason's with ``postseason=True``.
 
     Adds ``scheduled_innings`` from each game's own linescore. The stored ``feed/live``
     payload carries the ``playByPlay`` endpoint's payload whole, under ``liveData.plays``.
@@ -116,7 +119,7 @@ def season_pbp(season: int) -> pl.DataFrame | None:
 
     frames = []
     for game in games:
-        if game["game_type"] != "R":
+        if (game["game_type"] in POSTSEASON) != postseason:
             continue
         live = json.loads(_read(root, game, "statsapi"))["liveData"]
         plays = parse_mlb_api_play_by_play(live["plays"])

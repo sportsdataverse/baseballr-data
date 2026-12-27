@@ -99,7 +99,9 @@ Two small lookup tables are read straight from this repository instead of a rele
 - College games are Division I only. The schedules and teams files cover all three divisions.
 - In `ncaa_baseball_pbp`, order plays by `play_number` but don't count with it: 2019 to 2023 can have gaps.
 - The hitting, pitching and fielding files hold the regular season in `mlb_{table}_{season}` and the postseason in
-  `mlb_{table}_postseason_{season}`. The batter projection and the game-state tables are regular season only.
+  `mlb_{table}_postseason_{season}`. The batter projection is regular season only.
+- `mlb_wpa_{season}` holds the regular season and the postseason in one file. The other game-state tables are regular
+  season only. To split `mlb_wpa`, join `game_type` from `mlb_pbp` on the game id.
 - Other `mlb_*` and `ncaa_baseball_*` releases, such as Lahman, Retrosheet, ballparks and conference groups, are not
   built here.
 

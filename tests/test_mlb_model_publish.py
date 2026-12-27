@@ -443,6 +443,18 @@ def test_seasons_parses_range_and_single():
     assert _seasons("2015:2018") == [2015, 2016, 2017, 2018]
 
 
+def _season_pbp(monkeypatch, pbp, postseason=None):
+    """Feed ``compute_game_state`` this regular season and, when given, this postseason."""
+    from mlb_model_publish import computes
+
+    def load(season, *, cache_dir=None, **kwargs):
+        return postseason if kwargs.get("postseason") else pbp
+
+    monkeypatch.setattr(computes, "load_season_pbp", load)
+    if postseason is None:
+        monkeypatch.setattr(computes, "postseason_wpa", lambda season, cache_dir=None: None)
+
+
 def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
     """[79]/[80]: LI ships as its own stem, and both state-bucket tables carry
     `n` + a `thin` flag so a state backed by a handful of plate appearances is
@@ -473,7 +485,7 @@ def test_game_state_publishes_leverage_index_with_bucket_counts(monkeypatch):
             "scheduled_innings": [9, 9],
         }
     )
-    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: fake_pbp)
+    _season_pbp(monkeypatch, fake_pbp)
     # the stub LI has two buckets; the leverage gate and the WE pool have their own tests below
     monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
     monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
@@ -756,7 +768,7 @@ def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
     from sportsdataverse.mlb.mlb_win_expectancy import build_we_table
 
     pbp = _extra_innings_pbp()
-    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: pbp)
+    _season_pbp(monkeypatch, pbp)
     # two games are too few for the season-level leverage bands, and the WE pool needs the
     # published tables; both have their own tests below
     seen = []
@@ -795,7 +807,7 @@ def test_game_state_build_seats_the_automatic_runner_end_to_end(monkeypatch):
     assert seen == [2023]  # the build ran the leverage gate on its own table
 
     # the build itself refuses the unseated input
-    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: unseated)
+    _season_pbp(monkeypatch, unseated)
     with pytest.raises(ValueError, match="lacks"):
         computes.compute_game_state(2023)
 
@@ -913,6 +925,7 @@ def _suspended_season(monkeypatch):
     """Real 2016-07-23/24 schedule + real 448318 pbp behind the producer's two network seams."""
     import sportsdataverse.mlb.mlb_api_extra as api_extra
     import sportsdataverse.mlb.mlb_game_state_constants as gsc
+    from mlb_model_publish import computes
 
     sched = json.loads((FIX / "schedule_2016_07_23_24.json").read_text(encoding="utf-8"))
     pbp = pl.read_parquet(FIX / "pbp_suspended_448318_2016.parquet")
@@ -930,6 +943,7 @@ def _suspended_season(monkeypatch):
 
     monkeypatch.setattr(api_extra, "mlb_schedule", lambda season, game_type: sched)
     monkeypatch.setattr(gsc, "collect_statsapi_pbp", collect)
+    monkeypatch.setattr(computes, "postseason_wpa", lambda season, cache_dir=None: None)
     return pbp, pulled
 
 
@@ -965,7 +979,7 @@ def test_game_state_build_refuses_a_wpa_table_that_repeats_a_game(monkeypatch):
 
     pbp = pl.read_parquet(FIX / "pbp_suspended_448318_2016.parquet")
     real = we_mod.mlb_win_probability_added
-    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None: pbp)
+    _season_pbp(monkeypatch, pbp)
     monkeypatch.setattr(
         we_mod, "mlb_win_probability_added", lambda we: pl.concat([real(we), real(we)])
     )
@@ -1058,3 +1072,130 @@ def test_a_seven_inning_season_needs_the_scheduled_length():
         "scheduled_innings"
         not in computes.game_results(pbp.drop("scheduled_innings"), 2024).columns
     )
+
+
+def _postseason_pbp() -> pl.DataFrame:
+    """Two real World Series games that went to extra innings under the automatic-runner rule."""
+    return pl.read_parquet(FIX / "pbp_postseason_extras_2024_2025.parquet")
+
+
+def _check_season_stubs(monkeypatch):
+    """Two games are too few for the season-level leverage bands; the pool needs the release."""
+    from mlb_model_publish import computes
+
+    monkeypatch.setattr(computes, "check_leverage_index", lambda li, season: None)
+    monkeypatch.setattr(computes, "pooled_we_table", lambda season, we: we)
+
+
+def test_postseason_wpa_matches_savant_through_the_eighteenth_inning(monkeypatch):
+    """775300 ends on Freeman's grand slam (Savant +0.718); 813032 went 18 innings. Savant sums a
+    PA's pitches and rounds each to three decimals, and misses steals between pitches."""
+    from mlb_model_publish import computes
+
+    pbp = _postseason_pbp()
+    monkeypatch.setattr(computes, "load_season_pbp", lambda season, cache_dir=None, **kw: pbp)
+    wpa = computes.postseason_wpa(2025)
+    assert wpa.height == pbp.height == 236
+
+    slam = wpa.filter((pl.col("game_id") == "775300") & (pl.col("at_bat_index") == 82))
+    assert slam["wpa"].item() == pytest.approx(0.718, abs=0.005)
+    both = wpa.join(pbp, on=["game_id", "at_bat_index"]).with_columns(
+        gap=(pl.col("wpa") - pl.col("savant_delta_home_win_exp")).abs()
+    )
+    assert both["gap"].null_count() == 0
+    extra = both.filter(pl.col("about_inning") > 9)
+    assert extra.height == 83
+    # observed 0.0007 on average and 0.0025 at most; played with the automatic runner instead,
+    # the same extra innings are 0.040 off on average and 0.226 at most
+    assert extra["gap"].mean() < 0.001
+    assert extra["gap"].max() < 0.004
+
+
+def test_postseason_openings_gate_refuses_a_runner_on_second():
+    from mlb_model_publish import computes
+    from sportsdataverse.mlb.mlb_run_expectancy import pbp_base_out_states
+
+    states = pbp_base_out_states(_postseason_pbp())
+    computes.check_postseason_openings(states, 2025)
+    first = (pl.col("game_id") == "813032") & (pl.col("inning") == 10) & (pl.col("half") == "top")
+    opening = first & (pl.col("at_bat_index") == pl.col("at_bat_index").filter(first).min())
+    seated = states.with_columns(
+        pl.when(opening).then(pl.lit("_2_")).otherwise(pl.col("base_state")).alias("base_state")
+    )
+    with pytest.raises(ValueError, match="1 postseason half-innings do not open"):
+        computes.check_postseason_openings(seated, 2025)
+    # the regular season's extra innings are exactly what this gate must not see
+    with pytest.raises(ValueError, match="6 postseason half-innings do not open"):
+        computes.check_postseason_openings(pbp_base_out_states(_extra_innings_pbp()), 2023)
+
+
+def test_postseason_games_join_mlb_wpa_and_move_nothing_else(monkeypatch):
+    from mlb_model_publish import computes
+    from polars.testing import assert_frame_equal
+
+    _check_season_stubs(monkeypatch)
+    regular, postseason = _extra_innings_pbp(), _postseason_pbp()
+    _season_pbp(monkeypatch, regular)
+    before = computes.compute_game_state(2023)
+    monkeypatch.undo()
+    _check_season_stubs(monkeypatch)
+    _season_pbp(monkeypatch, regular, postseason)
+    after = computes.compute_game_state(2023)
+
+    for stem in ("mlb_re24_matrix", "mlb_we_table", "mlb_leverage_index"):
+        key = [c for c in before[stem].columns if before[stem].schema[c] != pl.Float64]
+        assert_frame_equal(after[stem].sort(key), before[stem].sort(key), check_exact=True)
+    n = regular.height
+    assert_frame_equal(after["mlb_wpa"].head(n), before["mlb_wpa"], check_exact=True)
+    added = after["mlb_wpa"].slice(n)
+    assert sorted(added["game_id"].unique()) == ["775300", "813032"]
+    assert added.height == 236
+    assert added["season"].unique().to_list() == [2023]
+
+    # the same game in both pulls would be counted twice
+    _season_pbp(monkeypatch, regular, regular.filter(pl.col("about_inning") <= 9))
+    with pytest.raises(ValueError, match=r"games \['718511', '718735'\] are in both"):
+        monkeypatch.setattr(computes, "check_wpa", lambda *a: None)
+        computes.compute_game_state(2023)
+
+
+def test_a_past_season_without_postseason_games_is_refused(monkeypatch):
+    from datetime import date
+
+    from mlb_model_publish import computes
+
+    monkeypatch.setattr(
+        computes, "load_season_pbp", lambda season, cache_dir=None, **kw: pl.DataFrame()
+    )
+    this_year = date.today().year
+    assert computes.postseason_wpa(this_year) is None  # April to September
+    with pytest.raises(ValueError, match="no postseason games"):
+        computes.postseason_wpa(this_year - 1)
+
+
+def test_the_live_pull_asks_for_one_season_type(monkeypatch, tmp_path):
+    import sportsdataverse.mlb.mlb_api_extra as api_extra
+    import sportsdataverse.mlb.mlb_game_state_constants as gsc
+    from mlb_model_publish import computes
+
+    asked, collected = [], []
+
+    def schedule(season, game_type):
+        asked.append(game_type)
+        # as statsapi lists a series that ended early: the last game never got played
+        games = [
+            {"gamePk": 813032, "scheduledInnings": 9, "status": {"codedGameState": "F"}},
+            {"gamePk": 813033, "scheduledInnings": 9, "status": {"codedGameState": "C"}},
+        ]
+        return {"dates": [{"games": games}]}
+
+    def collect(pks, *, sleep=0.0):
+        collected.append(pks)
+        return _postseason_pbp().filter(pl.col("game_id") == "813032").drop("scheduled_innings")
+
+    monkeypatch.setattr(api_extra, "mlb_schedule", schedule)
+    monkeypatch.setattr(gsc, "collect_statsapi_pbp", collect)
+    pbp = computes.load_season_pbp(2025, cache_dir=tmp_path, postseason=True)
+    assert (asked, collected) == (["F,D,L,W"], [[813032]])
+    assert pbp["scheduled_innings"].unique().to_list() == [9]
+    assert [f.name for f in tmp_path.iterdir()] == ["statsapi_pbp_postseason_2025.parquet"]
