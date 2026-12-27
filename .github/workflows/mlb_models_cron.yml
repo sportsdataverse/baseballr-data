@@ -39,6 +39,11 @@ on:
         required: false
         type: string
         default: ''
+      raw_store:
+        description: 'Read finished seasons from sportsdataverse/baseballr-mlb-raw instead of the live sites'
+        required: false
+        type: boolean
+        default: false
   schedule:
     # Daily Apr-Nov, off-peak: the World Series can end in early November.
     - cron: '30 10 * 4-11 *'
@@ -110,6 +115,25 @@ jobs:
           fi
           echo "SEASONS=$SEASONS" >> $GITHUB_ENV
           echo "building MLB model datasets for seasons: $SEASONS"
+
+      # Finished seasons only (python/mlb_model_publish/raw_store.py). Minutes instead of hours, and
+      # the build reads the same files every time.
+      - name: Fetch the seasons' saved games
+        if: ${{ inputs.raw_store }}
+        env:
+          FAMILIES: ${{ inputs.families }}
+        run: |
+          kinds="statsapi savant"
+          if [ "$FAMILIES" = game_state ]; then kinds=statsapi; fi
+          dirs=(mlb/raw/manifest)
+          for season in $(seq "${SEASONS%%:*}" "${SEASONS##*:}"); do
+            for kind in $kinds; do dirs+=("mlb/raw/$kind/$season"); done
+          done
+          git clone -q --depth 1 --filter=blob:none --sparse \
+            https://github.com/sportsdataverse/baseballr-mlb-raw "$RUNNER_TEMP/mlb-raw"
+          git -C "$RUNNER_TEMP/mlb-raw" sparse-checkout set "${dirs[@]}"
+          du -sh "$RUNNER_TEMP/mlb-raw/mlb"
+          echo "SDV_MLB_RAW_ROOT=$RUNNER_TEMP/mlb-raw/mlb/raw" >> "$GITHUB_ENV"
 
       - name: Build + publish mlb_game_state ${{ env.SEASONS }}
         if: ${{ github.event_name == 'schedule' || !inputs.families || contains(inputs.families, 'game_state') }}

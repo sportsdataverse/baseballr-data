@@ -162,6 +162,7 @@ export SDV_MLB_RAW_ROOT="$PWD/../baseballr-mlb-raw/mlb/raw"
 
 The first argument is `game-state`, `hitting`, `pitching` or `fielding`. **Without `--build-only` or `--dry-run` this
 command uploads to the release.** The saved files are used only for a finished season; a season in progress is read live.
+The *MLB Model Datasets* workflow reads the same saved files when it is started with `raw_store` ticked.
 
 | To rebuild | Command | Publishes |
 |---|---|---|
