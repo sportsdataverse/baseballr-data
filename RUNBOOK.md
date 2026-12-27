@@ -45,7 +45,7 @@ tees to `logs/<prefix>_<ts>.log` and prints `EXIT=<rc>`.
 ./scripts/run_05_datasets_build.sh   --season 2026            # offline
 ./scripts/run_06_xwalk_build.sh      --season 2026            # ESPN crosswalk
 ./scripts/run_07_datasets_publish.sh build --season 2026 --publish  # season datasets + release
-./scripts/run_08_player_xwalk_build.sh --season 2026          # ESPN players; not in the daily cron
+./scripts/run_08_player_xwalk_build.sh --season 2026          # ESPN players; weekly in season, below
 ```
 
 Watch any stage live: `tail -f logs/<schedules|games|rosters|datasets|xwalk|datasets_publish|player_xwalk>_<ts>.log`
@@ -210,3 +210,9 @@ creds; Chromium tmp on block storage; 5G root-disk guard.
 
     ./scripts/run_backfill_all.sh 2026 2024      # capture era
     tail -f logs/bf_<season>_*.log
+
+## Weekly player links (droplet cron)
+
+`scripts/weekly_ncaa_baseball_player_xwalk.sh` runs stage 08 for the current season on Mondays from February to June and
+pushes `ncaa/xwalk/espn_athlete_id/{season}.json` with the games it read. It asks ESPN only, one request a second. When
+the links drop below 98% of the last push it puts the season file back and exits 1. The crontab line is in its header.
