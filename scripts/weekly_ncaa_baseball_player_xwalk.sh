@@ -16,6 +16,11 @@ FILE="ncaa/xwalk/espn_athlete_id/${SEASON}.json"
 exec 9> "${LOCK:-/tmp/ncaa_baseball_player_xwalk.lock}"
 flock -n 9 || { echo "another run is still going"; exit 1; }
 
+# The daily captures work in this same checkout: wait for them, up to two hours, or a commit takes the other's files.
+busy() { pgrep -f "${BUSY:-scripts/daily_(ncaa_baseball|mlb)_}" > /dev/null; }
+for _ in $(seq 120); do busy || break; sleep "${PAUSE:-60}"; done
+if busy; then echo "a daily capture is still running"; exit 1; fi
+
 linked() { "$PY" -c 'import json, sys; print(sum(r["espn_athlete_id"] is not None for r in json.load(sys.stdin)))'; }
 
 echo "[$(date '+%F %T')] player links: season=${SEASON}"

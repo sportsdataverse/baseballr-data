@@ -49,7 +49,7 @@ def box(tmp_path: Path):
     _git(repo, "commit", "-qm", "chore: init", env=env)
     _git(repo, "push", "-q", "origin", "HEAD:main", env=env)
 
-    def run(linked: "int | None", rc: int = 0, committed: bool = True):
+    def run(linked: "int | None", rc: int = 0, committed: bool = True, **settings: str):
         """One run with a stand-in stage 08 that reads one game and writes ``linked`` links."""
         if not committed:
             _git(repo, "rm", "-q", FILE, env=env)
@@ -62,7 +62,7 @@ def box(tmp_path: Path):
         done = subprocess.run(
             ["bash", "scripts/weekly_ncaa_baseball_player_xwalk.sh"],
             cwd=repo,
-            env=env,
+            env={**env, **settings},
             capture_output=True,
             text=True,
         )
@@ -99,3 +99,9 @@ def test_the_first_run_of_a_season(box):
 
 def test_a_season_without_players_yet(box):  # the stage writes no season file until ESPN names one
     assert box(None, committed=False)[:3] == (0, 0, True)
+
+
+def test_nothing_starts_while_a_daily_capture_runs(box):
+    code, links, games, out = box(85, BUSY="test_weekly_player_xwalk", PAUSE="0")
+    assert (code, links, games) == (1, 80, False)
+    assert "still running" in out
