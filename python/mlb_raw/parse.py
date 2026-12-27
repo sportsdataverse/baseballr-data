@@ -62,6 +62,10 @@ PITCH_SCHEMA = {
     "px": _F, "pz": _F, "sz_top": _F, "sz_bot": _F,
     "launch_speed": _F, "launch_angle": _F, "total_distance": _F,
     "trajectory": _S, "hardness": _S,
+    # Ball-strike (ABS) challenge of this pitch; all three are null when the feed
+    # records none. Season and postseason games have them from 2026. call_code is
+    # the call AFTER it.
+    "abs_challenge_team_id": _I, "abs_challenge_player_id": _I, "abs_challenge_overturned": _B,
 }
 OFFICIAL_SCHEMA = {
     "season": _I, "game_date": _S, "game_type": _S, "game_pk": _I,
@@ -91,6 +95,13 @@ def _bl(v):
     did not state. movement.isOut is JSON-null in ~50 runner rows per season,
     and an out is load-bearing in the RE24 substrate these rows feed."""
     return None if v is None else bool(v)
+
+
+def _abs_challenge(obj: dict) -> dict:
+    """The ball-strike challenge on a play or pitch, or {}. The feed codes it "MJ"
+    and can list it behind another review of the same play."""
+    r = obj.get("reviewDetails") or {}
+    return next((x for x in [r, *(r.get("additionalReviews") or [])] if x.get("reviewType") == "MJ"), {})
 
 
 def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
@@ -151,9 +162,10 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
                 "rbi": _bl(de.get("rbi")), "earned": _bl(de.get("earned")),
                 "responsible_pitcher_id": _iid((de.get("responsiblePitcher") or {}).get("id")),
             })
-        for e in p.get("playEvents") or []:
-            if not e.get("isPitch"):
-                continue
+        pitch_events = [e for e in p.get("playEvents") or [] if e.get("isPitch")]
+        for e in pitch_events:
+            # A challenge of the at-bat's last pitch is usually on the play, not the pitch.
+            abs_ch = _abs_challenge(e) or (_abs_challenge(p) if e is pitch_events[-1] else {})
             det, cnt = e.get("details") or {}, e.get("count") or {}
             pd, co = e.get("pitchData") or {}, (e.get("pitchData") or {}).get("coordinates") or {}
             hd, br = e.get("hitData") or {}, (e.get("pitchData") or {}).get("breaks") or {}
@@ -184,6 +196,9 @@ def parse_bundle(payload: dict) -> "tuple[list[dict], list[dict], list[dict]]":
                     "total_distance": hd.get("totalDistance"),
                     "trajectory": hd.get("trajectory"),
                     "hardness": hd.get("hardness"),
+                    "abs_challenge_team_id": _iid(abs_ch.get("challengeTeamId")),
+                    "abs_challenge_player_id": _iid((abs_ch.get("player") or {}).get("id")),
+                    "abs_challenge_overturned": _bl(abs_ch.get("isOverturned")),
                 }
             )
     return plays_out, pitches_out, runners_out
