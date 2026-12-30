@@ -45,7 +45,7 @@ mkdir -p logs
   bash scripts/run_mlb_02_games.sh --season "${SEASON}" --root . "${cap[@]}" \
     || { echo "WARN capture rc=$?"; rc_total=1; }
 
-  # 03 is OFFLINE and rebuilds the season's parquet from every committed bundle,
+  # 03 is OFFLINE and rebuilds the season's parquet from every saved bundle,
   # so it is correct even if tonight's capture was partial.
   bash scripts/run_mlb_03_parse.sh --season "${SEASON}" --root . \
     || { echo "WARN parse rc=$?"; rc_total=1; }
@@ -64,10 +64,12 @@ mkdir -p logs
 STAGE_RC="${PIPESTATUS[0]}"
 
 source "$(dirname "$0")/_git_commit.sh"
+# mlb/raw is a working copy and stays out of git: sportsdataverse/baseballr-mlb-raw keeps every
+# game, this season's from a week after it is played.
 # Explicit subtrees, and no stage numbers in the subject: repository_dispatch
 # resolves START/END by grepping a message's first and last integers.
 sdv_commit_push "feat(mlb): season ${SEASON} daily capture" \
-  "mlb/raw/${SEASON}" "mlb/statcast_raw/${SEASON}" mlb/schedule mlb/pbp logs/ \
+  "mlb/statcast_raw/${SEASON}" mlb/schedule mlb/pbp logs/ \
   || STAGE_RC=1
 
 # 05 last: pbp/pitches/runners/statcast/schedule/officials for the season -> the mlb_*

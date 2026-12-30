@@ -1,7 +1,8 @@
-"""Stage 03 -- parse: committed raw bundles -> tidy pbp, pitches, runners and officials parquet.
+"""Stage 03 -- parse: saved raw bundles -> tidy pbp, pitches, runners and officials parquet.
 
-OFFLINE. Reads only ``mlb/raw/{season}/``, so a parser fix reprocesses the whole
-corpus without touching the network -- which is the entire point of committing
+OFFLINE. Reads only saved games (``store.py``: this checkout's ``mlb/raw/{season}/`` and
+the baseballr-mlb-raw checkout ``SDV_MLB_RAW_ROOT`` names), so a parser fix reprocesses
+the whole corpus without touching the network -- which is the entire point of keeping
 raw.
 
 Measured 45.5 games/s single-core (13,141 pitch-rows/s), so the full
@@ -21,7 +22,9 @@ import os
 import pathlib
 
 import polars as pl
+from mlb_model_publish.raw_store import ENV
 
+from mlb_raw import store
 from mlb_raw.placeholders import add_is_placeholder
 
 # Explicit dtypes, never inferred. polars infers from the first N rows, and
@@ -245,10 +248,20 @@ def parse_season(root: pathlib.Path, season: int, only: "str | None" = None) -> 
     ~3x and 2024 is not the largest season. Chunked concat caps peak near the
     frame size for the cost of a few pl.concat calls.
     """
-    raw_dir = root / "mlb" / "raw" / str(season)
-    files = sorted(raw_dir.glob("*.json.gz"))
+    saved = store.season_files(root, season)
+    files = list(saved.values())
     if not files:
-        raise FileNotFoundError(f"no bundles in {raw_dir} -- run stage 02 first")
+        raise FileNotFoundError(
+            f"no saved games of {season} -- run stage 02 first, or set {ENV} to a baseballr-mlb-raw checkout's mlb/raw"
+        )
+    built = root / "mlb" / "pbp" / f"mlb_pbp_{season}.parquet"
+    if built.exists():
+        gone = set(pl.read_parquet(built, columns=["game_pk"])["game_pk"].unique()) - set(saved)
+        if gone:  # the raw files are not in git, so a fresh checkout can hold only part of a season
+            raise ValueError(
+                f"season {season}: {len(gone)} games of {built.name} have no saved file here (first {min(gone)}); "
+                f"building from the other {len(saved)} would drop them. Set {ENV} to a baseballr-mlb-raw checkout's mlb/raw"
+            )
 
     wanted = [only] if only else list(DATASETS)
     # The pitches need the plays' innings, so those are kept even when only pitches are written.
