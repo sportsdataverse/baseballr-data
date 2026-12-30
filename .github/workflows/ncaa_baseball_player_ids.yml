@@ -36,7 +36,7 @@ jobs:
         with:
           ref: main
           # The full tree is tens of GB; this reads two built datasets, and the saved
-          # pages of the seasons asked for (fetched below, about 0.5 GB each).
+          # pages of the seasons asked for (fetched below, up to 1 GB each).
           filter: blob:none
           sparse-checkout: |
             python
@@ -70,11 +70,19 @@ jobs:
           MODE: ${{ inputs.dry_run && '--dry-run' || '--publish' }}
           GH_TOKEN: ${{ !inputs.dry_run && secrets.SDV_GH_TOKEN || '' }}
         run: |
-          for season in $(seq "${SEASONS%%:*}" "${SEASONS##*:}"); do
+          seasons="$(seq "${SEASONS%%:*}" "${SEASONS##*:}")"
+          if [ -z "$seasons" ]; then
+            echo "::error ::write the earlier season first"
+            exit 1
+          fi
+          # One season's pages on disk at a time.
+          cp "$(git rev-parse --git-path info/sparse-checkout)" "$RUNNER_TEMP/sparse"
+          for season in $seasons; do
             git sparse-checkout add "ncaa/raw/$season"
+            uv run --no-sync python python/ncaa_baseball_07_datasets_publish.py \
+              player-ids --season "$season" "$MODE"
+            git sparse-checkout set --no-cone --stdin < "$RUNNER_TEMP/sparse"
           done
-          uv run --no-sync python python/ncaa_baseball_07_datasets_publish.py \
-            player-ids --season "$SEASONS" "$MODE"
 
       # Only after every season uploaded. After a failure nothing is committed, so a
       # second run starts from the old files and uploads every season again.

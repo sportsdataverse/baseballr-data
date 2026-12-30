@@ -65,8 +65,8 @@ def _capture_payload(cid: str, away_final: int, home_final: int, pbp_home: int) 
             "with_runners_on": [{"contest_id": cid, "team": "Away U.", "ab": "12"}]
         },
         "player_stats": {
-            "hitting": [{"contest_id": cid, "name": "B. Batter", "ab": "4"}],
-            "pitching": [{"contest_id": cid, "name": "P. Pitcher", "ip": "9.0"}],
+            "hitting": [{"contest_id": cid, "team": "Away U.", "name": "B. Batter", "ab": "4"}],
+            "pitching": [{"contest_id": cid, "team": "Home U.", "name": "P. Pitcher", "ip": "9.0"}],
         },
     }
 

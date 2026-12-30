@@ -704,7 +704,9 @@ def refresh_player_ids(df: pl.DataFrame, raw_dir: Path, *, workers: int = 4) -> 
                 now.group_by(PLAYER_ROW).agg(n), on=[*PLAYER_ROW, "n"], how="anti", nulls_equal=True
             )
         )
-        example = off.get_column("contest_id").min() if off.height else "the order only"
+        example = (
+            off.get_column("contest_id").min() if off.height else "extra rows or another order"
+        )
         raise ValueError(
             f"the saved pages give other rows ({read.height}, {df.height} built): {example}"
         )
@@ -756,6 +758,7 @@ def build_season(
     games: "list[dict]" = []
     qa: "list[dict]" = []
     n_payloads = 0
+    old_ids = False
     keep = division_contest_ids(root, season, divisions) if divisions else None
     for payload in iter_payloads(root, season, keep):
         n_payloads += 1
@@ -774,6 +777,12 @@ def build_season(
                 source = payload.get(f"{name}_source") or payload.get("source")
                 acc[name].append(_stamp(df, payload | {"source": source}))
         acc["player_stats"].extend(_cat_frames(payload.get("player_stats"), payload))
+        # Parsed before sportsdataverse-py #2036: the team ids are made up and there is no team.
+        old_ids |= any(
+            "team" not in row
+            for rows in (payload.get("player_stats") or {}).values()
+            for row in rows
+        )
         acc["situational_stats"].extend(_cat_frames(payload.get("situational_stats"), payload))
         games.append(_game_row(payload))
         qa.append(_qa_row(payload))
@@ -789,15 +798,17 @@ def build_season(
         "qa": pl.DataFrame(qa, schema=QA_SCHEMA),
     }
     players = out["player_stats"]
-    if players.height and ("team" not in players.columns or players["team"].null_count()):
-        # Payloads parsed before sportsdataverse-py #2036 still hold the made-up team ids.
+    if old_ids:
         raw = root / "ncaa" / "raw" / str(season)
-        if raw.is_dir():
-            out["player_stats"] = refresh_player_ids(players, raw)
-        else:
+        lost = [g for g in players["contest_id"].unique() if not (raw / f"{g}.json.gz").is_file()]
+        if lost:
             log.warning(
-                "player_stats %d: old payloads and no saved pages, team_id joins to nothing", season
+                "player_stats %d: old payloads and no saved page for %d games, team_id joins to nothing",
+                season,
+                len(lost),
             )
+        else:
+            out["player_stats"] = refresh_player_ids(players, raw)
     log.info(
         "season %d: %d payloads -> %s",
         season,

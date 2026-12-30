@@ -222,6 +222,15 @@ def _build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _seasons(text: str) -> range:
+    """``2024`` or ``2012:2026``, both ends included; a range the wrong way round is refused."""
+    first, _, last = text.partition(":")
+    seasons = range(int(first), int(last or first) + 1)
+    if not seasons:
+        raise ValueError(f"no season in {text!r}: write the earlier one first")
+    return seasons
+
+
 def _relabel(args: argparse.Namespace) -> int:
     """Label the committed pbp seasons' plays again with the installed parser."""
     from ncaa_baseball_data_build import rds
@@ -229,8 +238,7 @@ def _relabel(args: argparse.Namespace) -> int:
     spec = REGISTRY["pbp"]
     base = Path(args.base)
     release = args.publish or args.dry_run
-    first, _, last = args.season.partition(":")
-    for season in range(int(first), int(last or first) + 1):
+    for season in _seasons(args.season):
         parquet = base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
         df, changed = relabel_season(pl.read_parquet(parquet))
         log.info("relabel %s: %d plays, changed %s", season, df.height, changed or "nothing")
@@ -253,8 +261,7 @@ def _player_ids(args: argparse.Namespace) -> int:
 
     base = Path(args.base)
     release = args.publish or args.dry_run
-    first, _, last = args.season.partition(":")
-    for season in range(int(first), int(last or first) + 1):
+    for season in _seasons(args.season):
         spec = REGISTRY["player_stats"]
         old = pl.read_parquet(
             base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
@@ -268,16 +275,17 @@ def _player_ids(args: argparse.Namespace) -> int:
             old.get_column("team_id").n_unique(),
             df.get_column("team_id").null_count(),
         )
-        _finish(df, spec, season, base, release=release)
-        done = [spec]
+        # Both are ready before either is written: the lines need the old ids of the first file.
+        built = [(spec, df)]
         if season in batting_from_pbp.SEASONS:
             spec = REGISTRY["player_batting_from_pbp"]
             lines = pl.read_parquet(
                 base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
             )
-            _finish(with_new_team_ids(lines, old, df), spec, season, base, release=release)
-            done.append(spec)
-        for spec in done if release else ():
+            built.append((spec, with_new_team_ids(lines, old, df)))
+        for spec, frame in built:
+            _finish(frame, spec, season, base, release=release)
+        for spec, _ in built if release else ():
             # As in _relabel: a missing .rds must stop the run, not leave the old ids in the release's.
             stem = f"{spec.stem}_{season}"
             parquet = base / "ncaa" / spec.name / "parquet" / f"{stem}.parquet"

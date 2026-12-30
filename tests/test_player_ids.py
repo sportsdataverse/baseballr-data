@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 import pathlib
 import shutil
 
@@ -9,7 +11,7 @@ import polars as pl
 import pytest
 from ncaa_baseball_data_build import cli
 from ncaa_baseball_data_build.batting_from_pbp import listed_players
-from ncaa_baseball_data_build.builders import refresh_player_ids, with_new_team_ids
+from ncaa_baseball_data_build.builders import build_season, refresh_player_ids, with_new_team_ids
 
 FIX = pathlib.Path(__file__).parent / "fixtures" / "ncaa_player_ids"
 OTHER = "St. Francis (IN)"
@@ -85,3 +87,36 @@ def test_the_command_writes_both_files(tmp_path, old, new):
         tmp_path / "ncaa/player_stats/parquet/ncaa_baseball_player_stats_2020.parquet"
     )
     assert built["team_id"].equals(new["team_id"])
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_a_season_of_old_payloads_reads_the_saved_pages(tmp_path, old, new, saved, caplog):
+    stamps = {"espn_game_id", "game_key", "game_date", "location", "attendance", "source"}
+    rows = old.drop([c for c in stamps if c in old.columns])
+    payload = {
+        "game_key": "1833407",
+        "contest_id": "1833407",
+        "game_pbp_id": None,
+        "season": 2020,
+        "source": "capture",
+        "teams": [],
+        "pbp": [],
+        "player_stats": {
+            c: f.drop("category").to_dicts()
+            for (c,), f in rows.group_by("category", maintain_order=True)
+        },
+    }
+    (tmp_path / "ncaa" / "json").mkdir(parents=True)
+    with gzip.open(tmp_path / "ncaa" / "json" / "1833407.json.gz", "wt", encoding="utf-8") as fh:
+        json.dump(payload, fh)
+    if saved:
+        (tmp_path / "ncaa" / "raw" / "2020").mkdir(parents=True)
+        shutil.copy(FIX / "1833407.json.gz", tmp_path / "ncaa" / "raw" / "2020")
+    built = build_season(2020, tmp_path, divisions=())["player_stats"]
+    assert built["team_id"].to_list() == (new if saved else old)["team_id"].to_list()
+    assert ("no saved page for 1 games" in caplog.text) is not saved
+
+
+def test_a_range_the_wrong_way_round_is_refused():
+    with pytest.raises(ValueError, match="earlier one first"):
+        cli.main(["player-ids", "--season", "2026:2012"])
