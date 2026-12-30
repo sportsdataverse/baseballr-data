@@ -16,7 +16,7 @@
 #
 # Tunables (env only):
 #   SDV_MLB_RAW_ROOT mlb/raw of a baseballr-mlb-raw checkout. It holds every season,
-#                    so with it set a past season is parsed again with nothing fetched
+#                    so with it set a past season fetches only the few finals MLB serves without plays
 #   SDV_MLB_WORKERS  concurrent fetches per season   (default 8; 16 was measured
 #                    at 26 req/s against one host and is not a polite default)
 #   MLB_MAX_GAMES    cap per season (0 = all)

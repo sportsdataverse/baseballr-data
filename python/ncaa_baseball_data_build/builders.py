@@ -20,6 +20,8 @@ from __future__ import annotations
 import gzip
 import json
 import re
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -650,6 +652,86 @@ def relabel_season(df: pl.DataFrame) -> "tuple[pl.DataFrame, dict[str, int]]":
     return out, changed
 
 
+#: What a player stats row says about the player, whatever the parser calls the team.
+PLAYER_ROW = ("contest_id", "category", "number", "name", "position")
+#: The columns :func:`refresh_player_ids` replaces or adds.
+PLAYER_IDS = ("team_id", "team", "player_id")
+
+
+def _player_rows(bundle: Path) -> pl.DataFrame:
+    """One saved game's player stats rows as the installed parser reads them: names and ids only."""
+    from sportsdataverse.baseball.college_baseball import parse_college_baseball_ncaa_player_stats
+
+    with gzip.open(bundle, "rt", encoding="utf-8") as fh:
+        saved = json.load(fh)
+    families = parse_college_baseball_ncaa_player_stats(
+        saved.get("individual_stats") or "", contest_id=str(saved["contest_id"])
+    )
+    columns = [c for c in (*PLAYER_ROW, *PLAYER_IDS) if c != "category"]
+    return pl.concat(
+        [
+            f.select(pl.col(columns).cast(pl.Utf8)).with_columns(category=pl.lit(c))
+            for c, f in families.items()
+            if f.height
+        ]
+        or [pl.DataFrame(schema=dict.fromkeys((*columns, "category"), pl.Utf8))]
+    )
+
+
+def refresh_player_ids(df: pl.DataFrame, raw_dir: Path, *, workers: int = 4) -> pl.DataFrame:
+    """A built player stats season with each team's own stats.ncaa.org id, read again from the saved pages.
+
+    Seasons built before sportsdataverse-py #2036 carry a ``team_id`` the site makes up for each team in
+    each game, which joins to nothing. Rows, order and every statistic stay as they were; ``team_id`` is
+    replaced and ``team`` and ``player_id`` are added. An opponent outside the NCAA has no ``team_id``.
+
+    Raises:
+        ValueError: A game has no saved page, or its rows are not the ones the page gives now.
+    """
+    games = df.get_column("contest_id").unique(maintain_order=True).to_list()
+    bundles = [raw_dir / f"{g}.json.gz" for g in games]
+    if lost := [b.stem for b in bundles if not b.is_file()]:
+        raise ValueError(f"{len(lost)} games have no saved page in {raw_dir}, first {lost[0]}")
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+        read = pl.concat(pool.map(_player_rows, bundles, chunksize=50))
+    was, now = (f.select(pl.col(PLAYER_ROW).cast(pl.Utf8)) for f in (df, read))
+    if not was.equals(now):
+        n = pl.len().alias("n")
+        off = (
+            was.group_by(PLAYER_ROW)
+            .agg(n)
+            .join(
+                now.group_by(PLAYER_ROW).agg(n), on=[*PLAYER_ROW, "n"], how="anti", nulls_equal=True
+            )
+        )
+        example = off.get_column("contest_id").min() if off.height else "the order only"
+        raise ValueError(
+            f"the saved pages give other rows ({read.height}, {df.height} built): {example}"
+        )
+    return df.with_columns(read.get_column(c) for c in PLAYER_IDS)
+
+
+def with_new_team_ids(lines: pl.DataFrame, old: pl.DataFrame, new: pl.DataFrame) -> pl.DataFrame:
+    """Batting lines with the ``team_id`` that *new* gives the team *old* had under theirs; all else as it was."""
+    ids = pl.DataFrame(
+        {"contest_id": old["contest_id"], "team_id": old["team_id"], "team_id_new": new["team_id"]}
+    ).unique()
+    if ids.select("contest_id", "team_id").is_duplicated().any():
+        raise ValueError("a team of the old player stats has two ids in the new ones")
+    out = lines.join(
+        ids.with_columns(found=pl.lit(True)),
+        on=["contest_id", "team_id"],
+        how="left",
+        nulls_equal=True,
+        maintain_order="left",
+    )
+    if out["found"].null_count():
+        raise ValueError(
+            f"{out['found'].null_count()} batting lines have a team the player stats lack"
+        )
+    return out.with_columns(team_id="team_id_new").select(lines.columns)
+
+
 def build_season(
     season: int,
     root: Path,
@@ -706,6 +788,16 @@ def build_season(
         "games": pl.DataFrame(games, schema=GAMES_SCHEMA),
         "qa": pl.DataFrame(qa, schema=QA_SCHEMA),
     }
+    players = out["player_stats"]
+    if players.height and ("team" not in players.columns or players["team"].null_count()):
+        # Payloads parsed before sportsdataverse-py #2036 still hold the made-up team ids.
+        raw = root / "ncaa" / "raw" / str(season)
+        if raw.is_dir():
+            out["player_stats"] = refresh_player_ids(players, raw)
+        else:
+            log.warning(
+                "player_stats %d: old payloads and no saved pages, team_id joins to nothing", season
+            )
     log.info(
         "season %d: %d payloads -> %s",
         season,

@@ -13,6 +13,11 @@ released).
 ``relabel --season YYYY[:YYYY] [--publish|--dry-run]`` reads the committed pbp
 seasons and labels their plays again with the installed parser: no raw pages,
 no payloads, about two minutes a season.
+
+``player-ids --season YYYY[:YYYY] [--publish|--dry-run]`` reads the teams' and players' ids
+in the committed player stats seasons again from the saved pages, ``ncaa/raw/{season}/``, and
+gives the batting lines made from them the same team ids. No statistic changes. About two
+minutes a season.
 """
 
 from __future__ import annotations
@@ -29,7 +34,9 @@ from ncaa_baseball_data_build.builders import (
     RELEASE_DIVISIONS,
     build_season,
     recaptured_contests,
+    refresh_player_ids,
     relabel_season,
+    with_new_team_ids,
 )
 from ncaa_baseball_data_build.config import REGISTRY, DatasetSpec, raw_root
 from ncaa_baseball_data_build.io import write_dataset
@@ -240,6 +247,45 @@ def _relabel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _player_ids(args: argparse.Namespace) -> int:
+    """Give the committed player stats seasons, and the batting lines made from them, the teams' own ids."""
+    from ncaa_baseball_data_build import rds
+
+    base = Path(args.base)
+    release = args.publish or args.dry_run
+    first, _, last = args.season.partition(":")
+    for season in range(int(first), int(last or first) + 1):
+        spec = REGISTRY["player_stats"]
+        old = pl.read_parquet(
+            base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
+        )
+        df = refresh_player_ids(old, base / "ncaa" / "raw" / str(season), workers=args.workers)
+        log.info(
+            "player ids %s: %d rows, %d team ids (%d before), %d rows without one",
+            season,
+            df.height,
+            df.get_column("team_id").n_unique(),
+            old.get_column("team_id").n_unique(),
+            df.get_column("team_id").null_count(),
+        )
+        _finish(df, spec, season, base, release=release)
+        done = [spec]
+        if season in batting_from_pbp.SEASONS:
+            spec = REGISTRY["player_batting_from_pbp"]
+            lines = pl.read_parquet(
+                base / "ncaa" / spec.name / "parquet" / f"{spec.stem}_{season}.parquet"
+            )
+            _finish(with_new_team_ids(lines, old, df), spec, season, base, release=release)
+            done.append(spec)
+        for spec in done if release else ():
+            # As in _relabel: a missing .rds must stop the run, not leave the old ids in the release's.
+            stem = f"{spec.stem}_{season}"
+            parquet = base / "ncaa" / spec.name / "parquet" / f"{stem}.parquet"
+            rds.to_rds(parquet, base / "ncaa" / "_release_build" / spec.name / f"{stem}.rds")
+            _publish(spec, season, base, args.dry_run)
+    return 0
+
+
 def _check(args: argparse.Namespace) -> int:
     """Compare each dataset's LOCALLY BUILT seasons against what the release holds.
 
@@ -323,6 +369,19 @@ def main(argv: "list[str] | None" = None) -> int:
         "--dry-run", action="store_true", help="stage release assets, log would-be uploads"
     )
     r.set_defaults(func=_relabel)
+
+    i = sub.add_parser(
+        "player-ids", help="read the committed player stats' team and player ids again [+ publish]"
+    )
+    i.add_argument("--season", required=True, help="one season or an inclusive range: 2012:2026")
+    i.add_argument("--base", default=str(Path(__file__).resolve().parents[2]))
+    i.add_argument("--workers", type=int, default=4)
+    ig = i.add_mutually_exclusive_group()
+    ig.add_argument("--publish", action="store_true", help="upload parquet+csv+rds to the release")
+    ig.add_argument(
+        "--dry-run", action="store_true", help="stage release assets, log would-be uploads"
+    )
+    i.set_defaults(func=_player_ids)
 
     c = sub.add_parser("check", help="audit built seasons against what each release actually holds")
     c.add_argument("--dataset", default="all", choices=["all", *REGISTRY])

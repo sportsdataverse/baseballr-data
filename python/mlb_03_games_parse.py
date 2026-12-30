@@ -1,4 +1,4 @@
-"""Stage 03 -- parse: committed raw bundles -> tidy pbp + pitches parquet (OFFLINE).
+"""Stage 03 -- parse: saved raw bundles -> tidy pbp + pitches parquet (OFFLINE).
 
 Thin shim over :func:`mlb_raw.parse.main` -- the durable logic lives in the
 package, per the placement rule (numbered file = a runnable stage with a CLI).

@@ -98,14 +98,15 @@ def initial(name: pl.Expr) -> pl.Expr:
 
 def listed_players(player_stats: pl.DataFrame) -> pl.DataFrame:
     """Each player a game's box page lists, once, with the school name the plays use."""
-    side = ["contest_id", "team_id"]
+    # `team` is there from sportsdataverse-py #2036 on, when an opponent outside the NCAA stopped having a team_id
+    side = ["contest_id", "team" if "team" in player_stats.columns else "team_id"]
     total = pl.col("position").is_null() & pl.col("number").is_null()
-    school = player_stats.filter(total).select(*side, team="name").unique(side, keep="first")
+    school = player_stats.filter(total).select(*side, school="name").unique(side, keep="first")
     return (
         player_stats.filter(~total)
         .unique([*side, "number", "name"], keep="first", maintain_order=True)
         .join(school, on=side)
-        .select("contest_id", "team", *PLAYER)
+        .select("contest_id", *PLAYER, team="school")
         .with_columns(last=surnames(pl.col("name")), first=initial(pl.col("name")))
         .explode("last", empty_as_null=False)
         .filter(pl.col("last") != "")
