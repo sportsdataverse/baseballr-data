@@ -15,6 +15,8 @@
 # cheap to resume and the push sizes sane, per the house convention.
 #
 # Tunables (env only):
+#   SDV_MLB_RAW_ROOT mlb/raw of a baseballr-mlb-raw checkout. It holds every season,
+#                    so with it set a past season is parsed again with nothing fetched
 #   SDV_MLB_WORKERS  concurrent fetches per season   (default 8; 16 was measured
 #                    at 26 req/s against one host and is not a polite default)
 #   MLB_MAX_GAMES    cap per season (0 = all)
@@ -53,7 +55,7 @@ for season in $(seq "$START" -1 "$END"); do
     || { echo "season ${season}: parse rc=$?"; rc_total=1; }
 
   sdv_commit_push "feat(mlb): season ${season} capture and parse" \
-    "mlb/raw/${season}" mlb/schedule mlb/pbp logs/ || rc_total=1
+    mlb/schedule mlb/pbp logs/ || rc_total=1
   echo "season ${season} done ($(date -u +%FT%TZ))"
 done
 
