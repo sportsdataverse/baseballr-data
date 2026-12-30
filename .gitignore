@@ -19,6 +19,9 @@ mlb/*/rds/
 # this path as gitignored -- it just never was. 732M of derivable staging was
 # sitting untracked, one blind `git add` from being committed.
 ncaa/_release_build/
+# MLB raw games are kept in sportsdataverse/baseballr-mlb-raw; here they are the
+# nightly capture's working copy (python/mlb_raw/store.py).
+mlb/raw/
 # MLB publish sentinels (zero-byte .done_* markers). csv.gz/rds are NOT here:
 # they are built into a tempdir and deleted the moment the upload finishes --
 # only parquet ever exists on disk.

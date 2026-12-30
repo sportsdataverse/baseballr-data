@@ -177,7 +177,7 @@ The *MLB Model Datasets* workflow reads the same saved files when it is started 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `SDV_MLB_RAW_ROOT` | not set | Where the model builds find saved games; without it they read the live sites |
+| `SDV_MLB_RAW_ROOT` | not set | Where the model builds and the game tables (stages 02 and 03) find saved games; without it the builds read the live sites |
 | `SDV_MLB_WORKERS` | `8` | Games fetched at once by the daily MLB job |
 | `MLB_SEASON`, `NCAAB_SEASON` | current season | Season the daily jobs collect |
 | `PROXY_KEY`, `PROXY_PKG` | not set | Proxy account; the MLB Stats API refuses most cloud servers |

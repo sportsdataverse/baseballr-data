@@ -1,8 +1,9 @@
 """Stage 02 -- capture: one feed/live payload per completed game.
 
-``mlb/raw/{season}/{game_pk}.json.gz``. File-exists resumable, so a re-run after
-a partial night costs nothing and re-fetches nothing -- the same contract the
-NCAA stages hold.
+``mlb/raw/{season}/{game_pk}.json.gz``, a working copy that is not committed (see
+``store.py``). File-exists resumable, so a re-run after a partial night costs
+nothing and re-fetches nothing -- the same contract the NCAA stages hold. A game
+``SDV_MLB_RAW_ROOT`` already holds is not fetched either.
 
 One fetch yields pbp, pitches, all three box tables, officials and linescore, so
 those datasets are free at build time rather than extra requests.
@@ -22,20 +23,16 @@ import pathlib
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import schedules, transport
+from . import schedules, store, transport
 
 
 def feed_url(game_pk: int) -> str:
     return f"{transport.STATSAPI}/v1.1/game/{game_pk}/feed/live"
 
 
-def bundle_path(root: pathlib.Path, season: int, game_pk: int) -> pathlib.Path:
-    return root / "mlb" / "raw" / str(season) / f"{game_pk}.json.gz"
-
-
 def capture_one(root: pathlib.Path, season: int, game_pk: int, worker: int = 0) -> str:
     """Return 'skipped' | 'captured'. Raises on a transport failure or a feed that is not Final yet."""
-    out = bundle_path(root, season, game_pk)
+    out = store.local_path(root, season, game_pk)
     if out.exists():
         return "skipped"
     body = transport.get(feed_url(game_pk), worker=worker)
@@ -70,7 +67,8 @@ def capture_season(
         raise transport.TransportError(
             f"season {season}: no completed games known. Run stage 01 first."
         )
-    todo = [pk for pk in pks if not bundle_path(root, season, pk).exists()]
+    saved = store.season_files(root, season)
+    todo = [pk for pk in pks if pk not in saved]
     if limit:
         todo = todo[:limit]
     workers = workers or transport.WORKERS

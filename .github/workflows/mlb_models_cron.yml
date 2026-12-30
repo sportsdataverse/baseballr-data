@@ -188,7 +188,7 @@ jobs:
             echo "no tree changes"
           else
             git commit -m "MLB Models update (Start: ${SEASONS%%:*} End: ${SEASONS##*:})"
-            # The droplet's daily_mlb_capture.sh pushes mlb/raw, mlb/pbp and
+            # The droplet's daily_mlb_capture.sh pushes mlb/pbp and
             # mlb/schedule to this branch at 15:00 UTC, and GitHub delays this
             # schedule by hours (2026-09-13: queued 10:30, started 14:32,
             # pushed 15:49) -- so the two overlap and a bare `git push` lost
