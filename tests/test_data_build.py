@@ -850,10 +850,12 @@ def test_listed_second_copy_goes_only_when_the_kept_copy_is_stored(
     assert "g4400021" not in dates
 
 
-def test_second_copies_list_never_drops_a_kept_copy() -> None:
-    from ncaa_baseball_data_build.builders import _SECOND_COPIES
+def test_reviewed_second_copies() -> None:
+    from ncaa_baseball_data_build.builders import _GAME_DATES, _SECOND_COPIES
 
+    assert set(_SECOND_COPIES) == {"g4320457", "g4325536", "g5079307", "g5413714", "2420232"}
     assert not set(_SECOND_COPIES) & set(_SECOND_COPIES.values())
+    assert _GAME_DATES == {"g4317878": "03/11/2017"}
 
 
 def test_box_score_pages_saved_as_games_are_skipped(tree: Path, tmp_path: Path) -> None:
