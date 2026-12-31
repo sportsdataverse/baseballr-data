@@ -144,13 +144,33 @@ def _play_texts(payload: "dict[str, Any]") -> "frozenset[str]":
     )
 
 
+# Games the old site listed twice, under two ids: the copy to drop -> the copy that stays.
+# Read play by play on 2026-12-30: once inning totals are dropped, each pair has the same number
+# of plays and the same runs; at most one play is scored differently and one pair swaps two rows.
+# A scan of the built games of 2012-2026 that ignores names found no other full copy. (g4367066
+# holds the first 31 plays of g4370643, probably a game stopped and finished later; both stay.)
+_SECOND_COPIES = {
+    "g4320457": "g4310591",  # 2017 Manhattanville-Penn College: both teams played others on 03/07
+    # 2017 Minn.-Crookston-Mo.-St. Louis: eight batters of this copy are in no other game of the
+    # season. It has pitch counts on 72 plays, which the copy that stays lacks.
+    "g4325536": "g4317878",
+    "g5079307": "g5079269",  # 2021 Concord-West Virginia St.: same day, this copy lost its semicolons
+    "g5413714": "2390888",  # 2023 UC Riverside-Washington St.: the capture has the box score
+    "2420232": "g5412128",  # 2023 Lynchburg-Piedmont: both teams played others on 02/19
+}
+
+# The kept copy's date is wrong: Minn.-Crookston played in Minneapolis on 03/08 and in Clearwater
+# from 03/09, and the dropped copy is dated 03/11.
+_GAME_DATES = {"g4317878": "03/11/2017"}
+
+
 def _same_game(a: "frozenset[str]", b: "frozenset[str]") -> bool:
     """Whether two same-day payloads hold one game: they share a third of their play texts.
 
     Measured on every same-day pair of 2023: one game saved twice shares 41% or more, two
     different games share under 25%. Fewer than 10 texts decide nothing. A game whose two
     copies write names differently ("Anthony Mata", "A Mata") is not caught: 2023 has two,
-    g5413714 and g5412128, and the copies of the second are also dated a day apart.
+    listed in ``_SECOND_COPIES``.
     """
     fewer = min(len(a), len(b))
     return fewer >= 10 and len(a & b) * 3 >= fewer
@@ -301,7 +321,8 @@ def iter_payloads(
     missed) is kept as already released. Candidates are decided after the sweep, so
     only their paths are held, never the payloads. In a season with no id map (2023) a
     legacy payload without a contest id is compared by play text with that day's other games.
-    A legacy payload that is really a box-score page (``_is_box_page``) is always dropped.
+    A legacy payload that is really a box-score page (``_is_box_page``) is always dropped, and
+    so is a copy listed in ``_SECOND_COPIES`` when the copy that stays is stored too.
 
     A capture without plays never hides a legacy copy that has them: it is yielded with its own
     box score and the legacy plays (``pbp_source`` says so). 2019 has 11 of these.
@@ -335,6 +356,9 @@ def iter_payloads(
 
     json_dir = root / "ncaa" / "json"
     for p in sorted(json_dir.glob("*.json.gz")):
+        kept = _SECOND_COPIES.get(p.name.removesuffix(".json.gz"))
+        if kept is not None and (json_dir / f"{kept}.json.gz").is_file():
+            continue
         payload = _load(p)
         if payload is None:
             continue
@@ -405,7 +429,9 @@ def iter_payloads(
 def _load(p: Path) -> "dict[str, Any] | None":
     try:
         with gzip.open(p, "rt", encoding="utf-8") as fh:
-            return json.load(fh)
+            payload = json.load(fh)
+        payload["game_date"] = _GAME_DATES.get(payload.get("game_key"), payload.get("game_date"))
+        return payload
     except Exception as exc:  # noqa: BLE001 -- one bad payload must not sink the season
         log.warning("unreadable payload %s: %s", p.name, exc)
         return None

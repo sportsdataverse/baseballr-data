@@ -829,6 +829,35 @@ def test_recaptured_season_without_an_id_map_matches_legacy_games_by_play_text(
     ]
 
 
+def test_listed_second_copy_goes_only_when_the_kept_copy_is_stored(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ncaa_baseball_data_build import builders
+
+    monkeypatch.setattr(
+        builders, "_SECOND_COPIES", {"g4400021": "g4400020", "g4400022": "g4400099"}
+    )
+    monkeypatch.setattr(builders, "_GAME_DATES", {"g4400020": "05/30/2015"})
+    for pbp_id in (4400020, 4400021, 4400022):
+        _write_payload(
+            tree, _legacy_payload(pbp_id) | {"game_key": f"g{pbp_id}", "game_date": "05/29/2015"}
+        )
+    dates = {
+        p["game_key"]: p["game_date"] for p in builders.iter_payloads(tree, LEGACY_SEASON, None)
+    }
+    assert dates["g4400020"] == "05/30/2015"
+    assert dates["g4400022"] == "05/29/2015"  # stays: its kept copy is not stored
+    assert "g4400021" not in dates
+
+
+def test_reviewed_second_copies() -> None:
+    from ncaa_baseball_data_build.builders import _GAME_DATES, _SECOND_COPIES
+
+    assert set(_SECOND_COPIES) == {"g4320457", "g4325536", "g5079307", "g5413714", "2420232"}
+    assert not set(_SECOND_COPIES) & set(_SECOND_COPIES.values())
+    assert _GAME_DATES == {"g4317878": "03/11/2017"}
+
+
 def test_box_score_pages_saved_as_games_are_skipped(tree: Path, tmp_path: Path) -> None:
     from ncaa_baseball_data_build import builders
 
