@@ -1,0 +1,59 @@
+[2027-01-01 14:30:01Z] daily ncaa baseball start: season=2027 max=200 scoreboard_days=4 vendor=decodo_patchright
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+proxy pool: 200 US residential sticky sessions (creds hidden)
+log -> logs/schedules_20270101_093002.log  (watch: tail -f logs/schedules_20270101_093002.log)
+[schedules] 2027 d1: 309 teams
+[schedules] 2027 d2: 251 teams
+[schedules] 2027 d3: 383 teams
+[schedules] master: 23083 team-game rows -> /mnt/sdv_repos/baseballr-data/ncaa/schedule_master/parquet/2027.parquet
+EXIT=0
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+proxy pool: 200 US residential sticky sessions (creds hidden)
+log -> logs/schedules_20270101_103205.log  (watch: tail -f logs/schedules_20270101_103205.log)
+[schedules] 2027 d1: 309 teams
+[scoreboard] 2027: none of the last 4 days is in the season
+[schedules] master: 23083 team-game rows -> /mnt/sdv_repos/baseballr-data/ncaa/schedule_master/parquet/2027.parquet
+EXIT=0
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+proxy pool: 200 US residential sticky sessions (creds hidden)
+log -> logs/games_20270101_103237.log  (watch: tail -f logs/games_20270101_103237.log)
+[games] 0 contests
+[games] {'captured': 0, 'skipped': 0, 'failed': 0}
+EXIT=0
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+offline stage: no proxy / transport needed
+log -> logs/xwalk_20270101_103241.log  (watch: tail -f logs/xwalk_20270101_103241.log)
+Traceback (most recent call last):
+  File "/mnt/sdv_repos/baseballr-data/python/ncaa_baseball_06_xwalk_build.py", line 24, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/mnt/sdv_repos/baseballr-data/python/ncaa_baseball_06_xwalk_build.py", line 20, in main
+    return xwalk.main(argv)
+           ~~~~~~~~~~^^^^^^
+  File "/mnt/sdv_repos/baseballr-data/python/ncaa_pbp/xwalk.py", line 459, in main
+    frame = build_season_xwalk(root, args.season)
+  File "/mnt/sdv_repos/baseballr-data/python/ncaa_pbp/xwalk.py", line 360, in build_season_xwalk
+    teams = team_map(team_xwalk if team_xwalk is not None else fetch_team_xwalk(), season)
+  File "/mnt/sdv_repos/baseballr-data/python/ncaa_pbp/xwalk.py", line 106, in team_map
+    raise ValueError(f"ncaa_baseball_espn_team_crosswalk has no rows for season {season}")
+ValueError: ncaa_baseball_espn_team_crosswalk has no rows for season 2027
+EXIT=1
+WARN xwalk rc=1
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+offline stage: no proxy / transport needed
+log -> logs/games_parse_20270101_103242.log  (watch: tail -f logs/games_parse_20270101_103242.log)
+capture 2027: {}
+EXIT=0
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+proxy pool: 200 US residential sticky sessions (creds hidden)
+log -> logs/rosters_20270101_103242.log  (watch: tail -f logs/rosters_20270101_103242.log)
+[rosters] 2027: {'fetched': 309, 'skipped': 0}
+EXIT=0
+sdv-py 613899da9ff0abd937634c2569c9388f688efe8a
+offline stage: no proxy / transport needed
+log -> logs/datasets_20270101_105145.log  (watch: tail -f logs/datasets_20270101_105145.log)
+[datasets] teams: 3 division parquet(s)
+[datasets] schedule_master: 23083 rows -> /mnt/sdv_repos/baseballr-data/ncaa/schedule_master/parquet/2027.parquet
+[datasets] rosters: 8924 rows -> /mnt/sdv_repos/baseballr-data/ncaa/rosters/parquet/2027.parquet
+EXIT=0
+[2027-01-01 15:52:26Z] daily ncaa baseball stages done (rc_total=1)
