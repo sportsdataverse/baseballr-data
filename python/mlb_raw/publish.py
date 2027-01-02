@@ -40,14 +40,16 @@ TAGS = {
     "officials": ("mlb_officials", "mlb_officials_{season}.parquet"),
     "statcast": ("mlb_statcast", "mlb_statcast_{season}.parquet"),
     "schedule": ("mlb_schedules", "mlb_schedule_{season}.parquet"),
+    "transactions": ("mlb_transactions", "mlb_transactions_{season}.parquet"),
 }
 # Committed source per dataset, when it is not mlb/pbp/<asset name>. The schedule
 # keeps stage 01's {season}.parquet naming and is uploaded under the asset name.
 SOURCES = {
     "statcast": "mlb/statcast/mlb_statcast_{season}.parquet",
     "schedule": "mlb/schedule/{season}.parquet",
+    "transactions": "mlb/transactions/mlb_transactions_{season}.parquet",
 }
-FLOORS = {"statcast": 2015}  # Statcast's first season
+FLOORS = {"statcast": 2015, "transactions": 2001}  # each one's first season
 REPO = "sportsdataverse/sportsdataverse-data"
 
 # Pace/retry for GitHub's secondary (upload) rate limit -- env-only.

@@ -141,9 +141,10 @@ uneven *within* a season and needs a completeness audit before publishing.
 | 02 capture | `run_mlb_02_games.sh --season 2026` | `feed/live` -> `mlb/raw/{season}/{game_pk}.json.gz`, file-exists resumable, atomic writes. A working copy, not committed: every game is kept in [baseballr-mlb-raw](https://github.com/sportsdataverse/baseballr-mlb-raw) |
 | 03 parse | `run_mlb_03_parse.sh --season 2026` | OFFLINE -> `mlb/pbp/mlb_{pbp,pitches,runners,officials}_{season}.parquet`. `--only officials` writes that one table and leaves the others alone |
 | 04 statcast | `run_mlb_04_statcast.sh --season 2026` | Savant (no proxy) -> `mlb/statcast_raw/{season}/{season}-MM.parquet`, 2015+, month-resumable |
-| 05 publish | `run_mlb_05_publish.sh --dataset <pbp\|pitches\|runners\|statcast\|schedule\|officials> --season 2026 --publish` | parquet + csv.gz + rds per season to `mlb_pbp` / `mlb_pitches` / `mlb_runners` / `mlb_statcast` / `mlb_schedules` / `mlb_officials`; sides built in a tempdir, never kept |
+| 05 publish | `run_mlb_05_publish.sh --dataset <pbp\|pitches\|runners\|statcast\|schedule\|officials\|transactions> --season 2026 --publish` | parquet + csv.gz + rds per season to `mlb_pbp` / `mlb_pitches` / `mlb_runners` / `mlb_statcast` / `mlb_schedules` / `mlb_officials` / `mlb_transactions`; sides built in a tempdir, never kept |
 | 06 statcast compile | `run_mlb_06_statcast_compile.sh --season 2026` | OFFLINE monthly raws -> `mlb/statcast/mlb_statcast_{season}.parquet` (+ int `season`, pinned dtypes). **Gitignored** staging: a full season is 86-107 MiB, at/over GitHub's 100 MiB blob limit |
 | 07 savant leaderboards | `run_mlb_07_savant_leaderboards.sh` (capture), `... gate`, `... publish --dry-run\|--publish` | Savant (no proxy), 36 boards via sdv-py `mlb_statcast_leaderboard_<board>` -> `mlb/savant_leaderboards/<board>/mlb_savant_<board>_{season}.parquet` (committed; variants stacked with a `variant` column), each board from its own first season; board-season resumable; pace `SDV_MLB_SAVANT_LB_SLEEP`; tags `mlb_savant_<board>` |
+| 08 transactions | `run_mlb_08_transactions.sh --season 2026` (or `--start 2001 --end 2026`) | **ONE call per year**, majors and minors -> `mlb/transactions/mlb_transactions_{season}.parquet` (committed), published by stage 05 as `mlb_transactions`. Its own year-round driver, `daily_mlb_transactions.sh`, because the nightly one rests from December to February |
 
 Stages 02 and 03 read a season's games from both places, so a past season is parsed again from saved games:
 clone baseballr-mlb-raw with only that season (README, *Configuration*) and set `SDV_MLB_RAW_ROOT` to its `mlb/raw`. Stage 02
@@ -151,6 +152,7 @@ asks again only for the finals MLB serves without plays, which are in neither pl
 seasons); stage 03 needs none of them, and it stops when the season's published plays hold a game neither place has.
 
     ./scripts/daily_mlb_capture.sh                  # nightly: 01 -> 02 -> 03 -> commit
+    ./scripts/daily_mlb_transactions.sh             # every day of the year: 08 -> commit -> 05
     ./scripts/run_mlb_backfill.sh 2026 1988         # full corpus, newest-first
     ./scripts/run_mlb_statcast_backfill.sh 2026 2015  # Statcast: 04 -> 06 -> commit, per season
     tail -f logs/daily_mlb_$(date -u +%Y%m%d).log

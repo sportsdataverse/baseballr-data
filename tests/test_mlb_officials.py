@@ -95,7 +95,7 @@ def test_the_nightly_publish_includes_officials(monkeypatch):
 
     monkeypatch.setattr(publish, "publish_season", record)
     assert publish.main(["--dataset", "all", "--season", "2026", "--dry-run"]) == 0
-    assert seen == ["officials", "pbp", "pitches", "runners", "schedule", "statcast"]
+    assert seen == ["officials", "pbp", "pitches", "runners", "schedule", "statcast", "transactions"]
     seen.clear()
     assert publish.main(["--dataset", "officials", "--season", "2026", "--dry-run"]) == 0
     assert seen == ["officials"]

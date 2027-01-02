@@ -43,6 +43,7 @@ flowchart LR
 | [`mlb_pitches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_pitches) | pitch, from the MLB Stats API | 1988 to current |
 | [`mlb_runners`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_runners) | runner movement on a play | 1988 to current |
 | [`mlb_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_officials) | umpire and game | 1988 to current |
+| [`mlb_transactions`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_transactions) | transaction and player, majors and minors | 2001 to current, thin before 2009 |
 | [`mlb_statcast`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_statcast) | pitch, with Statcast tracking from Baseball Savant | 2015 to current |
 
 ### **MLB models**
@@ -168,6 +169,7 @@ The *MLB Model Datasets* workflow reads the same saved files when it is started 
 | To rebuild | Command | Publishes |
 |---|---|---|
 | MLB game tables, from the season files in `mlb/` | `bash scripts/run_mlb_05_publish.sh --dataset pbp --season 2025 --dry-run` | Only with `--publish` instead of `--dry-run` |
+| MLB and minor-league transactions, one request per year | `bash scripts/run_mlb_08_transactions.sh --season 2026` | No; `run_mlb_05_publish.sh --dataset transactions` publishes |
 | Savant leaderboards, read live | `bash scripts/run_mlb_07_savant_leaderboards.sh --boards sprint_speed --start 2025 --end 2025` | No; `publish --publish` is a separate step |
 | College tables, from the parsed games in `ncaa/json/` | `bash scripts/run_07_datasets_publish.sh build --season 2024` | Only with `--publish` |
 | Statcast pitch files, 2015 on, read live from Savant | `bash scripts/run_mlb_statcast_backfill.sh 2026 2015` (newest season first) | No, but it commits and **pushes** each season; `run_mlb_05_publish.sh --dataset statcast` publishes |
@@ -237,6 +239,7 @@ baseballr-data/
 │   ├── mlb_05_datasets_publish.py
 │   ├── mlb_06_statcast_compile.py
 │   ├── mlb_07_savant_leaderboards.py
+│   ├── mlb_08_transactions.py
 │   ├── mlb_model_01_game_state.py
 │   ├── mlb_model_02_hitting.py
 │   ├── mlb_model_03_pitching.py
@@ -367,6 +370,7 @@ MLB games. Stage 06 runs before stage 05, because 05 publishes what 06 builds:
 - `python/mlb_05_datasets_publish.py`
 - `python/mlb_06_statcast_compile.py`
 - `python/mlb_07_savant_leaderboards.py`
+- `python/mlb_08_transactions.py`
 
 MLB models, run together with `scripts/mlb_models.sh`:
 

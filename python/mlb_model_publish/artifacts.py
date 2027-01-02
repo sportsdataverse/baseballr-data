@@ -14,6 +14,12 @@ GH_TIMEOUT_SECONDS = 300
 # Release-notes body used when auto-creating a missing release. Keyed by tag;
 # falls back to a generic note for any other tag.
 _RELEASE_BODY = {
+    "mlb_transactions": (
+        "MLB and minor-league transactions, one file per calendar year from 2001 (parquet, csv.gz, "
+        "rds), from the MLB Stats API: options, recalls, assignments, injured-list moves (type "
+        "Status Change), signings, releases, trades, waiver claims. Updated every day of the year. "
+        "transaction_id repeats: a trade has one row per player. The source is thin before 2009."
+    ),
     "mlb_officials": (
         "Umpires by game and position, one file per season from 1988 (parquet, csv.gz, rds): "
         "season, game_date, game_type, game_pk, official_id, official_name, official_position. "
@@ -62,6 +68,7 @@ PKG_FUNCTION: dict[str, str] = {
     "mlb_hitting_models": "sportsdataverse.mlb.load_mlb_expected_stats()",
     "mlb_officials": "sportsdataverse.mlb.load_mlb_officials()",
     "mlb_pitching_models": "sportsdataverse.mlb.load_mlb_xera()",
+    "mlb_transactions": "sportsdataverse.mlb.load_mlb_transactions()",
 }
 _PRODUCER = "python/mlb_model_publish/artifacts.py"
 
