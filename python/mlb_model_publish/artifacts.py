@@ -18,7 +18,10 @@ _RELEASE_BODY = {
         "MLB and minor-league transactions, one file per calendar year from 2001 (parquet, csv.gz, "
         "rds), from the MLB Stats API: options, recalls, assignments, injured-list moves (type "
         "Status Change), signings, releases, trades, waiver claims. Updated every day of the year. "
-        "transaction_id repeats: a trade has one row per player. The source is thin before 2009."
+        "transaction_id repeats: a trade has one row per player. The source repeats other moves, in a "
+        "second row without the player (mostly 2021 to 2023) or under another transaction_id, so "
+        "before counting drop the rows with no player_id outside trades (type_code TR), then keep one "
+        "row of those alike in every column but transaction_id. The source is thin before 2009."
     ),
     "mlb_officials": (
         "Umpires by game and position, one file per season from 1988 (parquet, csv.gz, rds): "
@@ -68,7 +71,7 @@ PKG_FUNCTION: dict[str, str] = {
     "mlb_hitting_models": "sportsdataverse.mlb.load_mlb_expected_stats()",
     "mlb_officials": "sportsdataverse.mlb.load_mlb_officials()",
     "mlb_pitching_models": "sportsdataverse.mlb.load_mlb_xera()",
-    "mlb_transactions": "sportsdataverse.mlb.load_mlb_transactions()",
+    "mlb_transactions": "sportsdataverse.mlb.load_mlb_statsapi_transactions()",
 }
 _PRODUCER = "python/mlb_model_publish/artifacts.py"
 
